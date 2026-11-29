@@ -862,7 +862,8 @@ def main():
         for k, v in (u.get("sources") or {}).items():
             c0["sources"][k] = c0["sources"].get(k, 0) + v
         gl = c0.setdefault("months_without_data", [])
-        gl += [g for g in u.get("months_without_data", []) if g not in gl]
+        gl += [g for g in u.get("months_without_data", [])   # warm-up days before the span don't count
+               if g not in gl and g[:6] >= f"{a.year}{a.month:02d}"]
         if len(cs) <= TAIL:
             print(f"   {root}: no underlying data - skipped")
             continue
