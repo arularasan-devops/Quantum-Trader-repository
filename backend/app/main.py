@@ -2061,6 +2061,54 @@ async def strategy_books_trades(book: str | None = None, status: str | None = No
                                          max(1, min(page_size, 1000)), since, until)
 
 
+@app.get("/api/strategy-books/daily")
+async def strategy_books_daily(book: str | None = None, days: int = 60) -> dict:
+    """Per-book daily report rows (jr_book_daily)."""
+    from app.engine import strategy_books
+
+    return {"rows": strategy_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/strategy-books/signals")
+async def strategy_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    """Signal journal: every signal a strategy book saw, taken or skipped with the reason."""
+    from app.engine import strategy_books
+
+    return {"rows": strategy_books.books().signals(book, limit)}
+
+
+@app.get("/api/syed-books")
+async def syed_books_summary() -> dict:
+    """PAPER Syed Lab books (ledger only, no orders; NIFTY/SENSEX by default)."""
+    from app.engine import syed_books
+
+    return syed_books.books().summary()
+
+
+@app.get("/api/syed-books/trades")
+async def syed_books_trades(book: str | None = None, status: str | None = None,
+                            page: int = 1, page_size: int = 200,
+                            since: float | None = None, until: float | None = None) -> dict:
+    from app.engine import syed_books
+
+    return syed_books.books().trades(book, status, max(1, page),
+                                     max(1, min(page_size, 1000)), since, until)
+
+
+@app.get("/api/syed-books/daily")
+async def syed_books_daily(book: str | None = None, days: int = 60) -> dict:
+    from app.engine import syed_books
+
+    return {"rows": syed_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/syed-books/signals")
+async def syed_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    from app.engine import syed_books
+
+    return {"rows": syed_books.books().signals(book, limit)}
+
+
 @app.get("/api/paper-books/trades.csv")
 async def paper_books_trades_csv(book: str | None = None, status: str | None = None,
                                  since: float | None = None,

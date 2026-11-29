@@ -9,17 +9,21 @@ type BookRow = {
   realized_pnl: number; unrealized_pnl: number; trades: number; win_rate: number | null; profit_factor: number | null;
   max_drawdown: number; today_equity: number; locked: boolean; open: OpenPos[];
 };
-type Summary = { enabled: boolean; risk_pct: number; total_capital: number; books: BookRow[]; last_skip: Record<string, string> };
+type Summary = { enabled: boolean; risk_pct: number; total_capital: number; books: BookRow[]; last_skip: Record<string, string>; instruments?: string[] };
 type Trade = Record<string, string | number | null>;
 
 const inr = (v: number | null | undefined) => (v == null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")}`);
 const pnl = (v: number | null | undefined) => (v == null ? "text-white/50" : v >= 0 ? "text-emerald-400" : "text-rose-400");
 const ts = (v: unknown) => (v ? String(v).replace("T", " ").slice(0, 19) : "—");
 
-export default function StrategyBooksBoard() {
+type Props = { api?: string; title?: string; flag?: string };
+
+export default function StrategyBooksBoard({ api = "/api/strategy-books", title = "Strategy Books", flag = "QT_STRATEGY_BOOKS_ENABLED" }: Props) {
   const [sum, setSum] = useState<Summary | null>(null);
-  const [sel, setSel] = useState("S-PULLBACK");
+  const [sel, setSel] = useState("");
   const [trades, setTrades] = useState<Trade[]>([]);
+  const [daily, setDaily] = useState<Trade[]>([]);
+  const [sigs, setSigs] = useState<Trade[]>([]);
   const [total, setTotal] = useState(0);
   const [err, setErr] = useState<string | null>(null);
 
@@ -27,12 +31,18 @@ export default function StrategyBooksBoard() {
     let alive = true;
     const load = async () => {
       try {
-        const [s, t] = await Promise.all([
-          fetch(`${API_BASE}/api/strategy-books`).then((r) => r.json()),
-          fetch(`${API_BASE}/api/strategy-books/trades?book=${encodeURIComponent(sel)}&page_size=200`).then((r) => r.json()),
+        const s: Summary = await fetch(`${API_BASE}${api}`).then((r) => r.json());
+        const book = sel || s.books?.[0]?.book || "";
+        const q = `book=${encodeURIComponent(book)}`;
+        const [t, dl, sg] = await Promise.all([
+          fetch(`${API_BASE}${api}/trades?${q}&page_size=200`).then((r) => r.json()),
+          fetch(`${API_BASE}${api}/daily?${q}&days=60`).then((r) => r.json()),
+          fetch(`${API_BASE}${api}/signals?${q}&limit=200`).then((r) => r.json()),
         ]);
         if (!alive) return;
-        setSum(s); setTrades(t.rows || []); setTotal(t.total || 0); setErr(null);
+        if (!sel && book) setSel(book);
+        setSum(s); setTrades(t.rows || []); setTotal(t.total || 0);
+        setDaily(dl.rows || []); setSigs(sg.rows || []); setErr(null);
       } catch (e) {
         if (alive) setErr(String(e));
       }
@@ -40,7 +50,7 @@ export default function StrategyBooksBoard() {
     load();
     const id = setInterval(load, 5000);
     return () => { alive = false; clearInterval(id); };
-  }, [sel]);
+  }, [sel, api]);
 
   const b = sum?.books.find((x) => x.book === sel);
   const stat = (label: string, value: string, cls = "") => (
@@ -51,10 +61,11 @@ export default function StrategyBooksBoard() {
     <div className="w-full space-y-3 p-3">
       <div className="card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="text-lg font-bold">Strategy Books <span className="text-[10px] text-amber-300/80">PAPER · no orders · PostgreSQL</span></div>
+          <div className="text-lg font-bold">{title} <span className="text-[10px] text-amber-300/80">PAPER · no orders · PostgreSQL</span></div>
           {sum && (
             <div className="text-xs text-white/60">
-              {sum.enabled ? <span className="text-emerald-400">ON</span> : <span className="text-amber-300">OFF (QT_STRATEGY_BOOKS_ENABLED=false)</span>}
+              {sum.enabled ? <span className="text-emerald-400">ON</span> : <span className="text-amber-300">OFF ({flag}=false)</span>}
+              {sum.instruments && <> · {sum.instruments.join(", ")} only</>}
               {" "}· {sum.books.length} books, {inr(sum.books[0]?.capital)} each, never shared · total {inr(sum.total_capital)} · risk {sum.risk_pct}% of capital per trade
             </div>
           )}
@@ -119,6 +130,51 @@ export default function StrategyBooksBoard() {
                   <td className="px-2 py-1">{inr(t.costs as number | null)}</td>
                   <td className={`px-2 py-1 font-semibold ${pnl(t.net_pnl as number | null)}`}>{inr(t.net_pnl as number | null)}</td>
                   <td className="px-2 py-1">{t.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <div className="font-bold">Daily report <span className="text-xs font-normal text-white/50">jr_book_daily</span></div>
+        <div className="mt-2 max-h-[40vh] overflow-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="sticky top-0 bg-black/80 text-white/50">
+              <tr className="text-left">{["Day", "Signals", "Taken", "Skipped", "Trades", "Wins", "Losses", "Gross", "Charges", "Net P&L"].map((h) => <th key={h} className="px-2 py-1">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {daily.map((r) => (
+                <tr key={String(r.day)} className="border-t border-white/5">
+                  <td className="px-2 py-1">{r.day}</td><td className="px-2 py-1">{r.signals}</td><td className="px-2 py-1">{r.taken}</td>
+                  <td className="px-2 py-1">{r.skipped}</td><td className="px-2 py-1">{r.trades}</td><td className="px-2 py-1">{r.wins}</td>
+                  <td className="px-2 py-1">{r.losses}</td><td className="px-2 py-1">{inr(r.gross_pnl as number | null)}</td>
+                  <td className="px-2 py-1">{inr(r.costs as number | null)}</td>
+                  <td className={`px-2 py-1 font-semibold ${pnl(r.net_pnl as number | null)}`}>{inr(r.net_pnl as number | null)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <div className="font-bold">Signal journal <span className="text-xs font-normal text-white/50">every signal, taken or skipped</span></div>
+        <div className="mt-2 max-h-[40vh] overflow-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="sticky top-0 bg-black/80 text-white/50">
+              <tr className="text-left">{["Time", "Instrument", "Option", "Setup", "Regime", "Bid", "Ask", "Stop", "T1", "Action", "Reason"].map((h) => <th key={h} className="px-2 py-1">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {sigs.map((r) => (
+                <tr key={String(r.id)} className="border-t border-white/5">
+                  <td className="px-2 py-1 whitespace-nowrap">{ts(r.ts_iso)}</td><td className="px-2 py-1">{r.instrument}</td>
+                  <td className="px-2 py-1 whitespace-nowrap">{r.option_symbol}</td><td className="px-2 py-1">{r.setup}</td>
+                  <td className="px-2 py-1">{r.regime}</td><td className="px-2 py-1">{r.bid ?? "—"}</td><td className="px-2 py-1">{r.ask ?? "—"}</td>
+                  <td className="px-2 py-1">{r.stop ?? "—"}</td><td className="px-2 py-1">{r.target1 ?? "—"}</td>
+                  <td className={`px-2 py-1 ${r.action === "TAKEN" ? "text-emerald-400" : "text-amber-300"}`}>{r.action}</td>
+                  <td className="px-2 py-1">{r.reason}</td>
                 </tr>
               ))}
             </tbody>

@@ -18,7 +18,9 @@ import threading
 import time
 
 from app.config import settings
+from app.analysis import structure as stx
 from app.engine import gapup
+from app.engine.decision import vol_levels
 from app.engine.paper_books import Book, PaperBooks, Pos
 from app.journal.store import iso, session_date, stable_id
 from app.market.instruments import get_spec
@@ -28,8 +30,25 @@ _log = logging.getLogger(__name__)
 
 DECISION_STRATEGIES = ["PULLBACK", "BREAKOUT_RETEST", "MOMENTUM", "IGNITION", "REVERSAL",
                        "SUPERTREND", "PATTERN"]
-STRATEGIES = DECISION_STRATEGIES + ["GAPUP", "BASE_BREAKOUT"]
+# SUPERTREND entries split by the engine's market regime at the signal.
+ST_REGIME_BOOKS = {"TRENDING": "TRENDING_SUPERTREND", "BREAKOUT_MODE": "BREAKOUT_SUPERTREND"}
+STRATEGIES = DECISION_STRATEGIES + ["GAPUP", "BASE_BREAKOUT", "IGNITION_CLOSE",
+                                    "TRENDING_SUPERTREND", "BREAKOUT_SUPERTREND"]
 PREFIX = "S-"
+
+_SB_DDL = [
+    """CREATE TABLE IF NOT EXISTS jr_book_signals (
+        id TEXT PRIMARY KEY, ts DOUBLE PRECISION NOT NULL, ts_iso TEXT, day TEXT, book TEXT NOT NULL,
+        instrument TEXT, option_symbol TEXT, setup TEXT, regime TEXT, confidence DOUBLE PRECISION,
+        bid DOUBLE PRECISION, ask DOUBLE PRECISION, stop DOUBLE PRECISION, target1 DOUBLE PRECISION,
+        action TEXT NOT NULL, reason TEXT)""",
+    "CREATE INDEX IF NOT EXISTS ix_jr_book_signals_book ON jr_book_signals (book, day)",
+    """CREATE TABLE IF NOT EXISTS jr_book_daily (
+        book TEXT NOT NULL, day TEXT NOT NULL, trades INTEGER, wins INTEGER, losses INTEGER,
+        gross_pnl DOUBLE PRECISION, costs DOUBLE PRECISION, net_pnl DOUBLE PRECISION,
+        signals INTEGER, taken INTEGER, skipped INTEGER, updated_ts DOUBLE PRECISION,
+        PRIMARY KEY (book, day))""",
+]
 
 
 def book_id(strategy: str) -> str:
@@ -41,6 +60,9 @@ class StrategyBooks(PaperBooks):
 
     def __init__(self, db=None) -> None:
         super().__init__(db, specs=[])
+        for ddl in _SB_DDL:
+            self.db.execute(ddl)
+        self._ign_bar: dict[str, int] = {}
         cap = float(settings.strategy_books_capital)
         self.books = [Book(book_id(s), cap, "RISK") for s in STRATEGIES]
         self._by_id = {b.id: b for b in self.books}
@@ -52,6 +74,9 @@ class StrategyBooks(PaperBooks):
 
     def _enabled(self) -> bool:
         return bool(settings.strategy_books_enabled)
+
+    def _risk_pct(self) -> float:
+        return float(settings.strategy_books_risk_pct)
 
     # ---------------------------------------------------------------- money
     def _refresh_realized(self, b: Book) -> None:
@@ -72,28 +97,81 @@ class StrategyBooks(PaperBooks):
             return 0, 0.0
         affordable = int(max(0.0, self.available(b)) // (entry * lot_size))
         per_lot = (entry - stop) * lot_size
-        budget = b.capital * settings.strategy_books_risk_pct / 100.0
+        budget = b.capital * self._risk_pct() / 100.0
         lots = min(affordable, int((budget + 1e-6) // per_lot))  # tolerate float noise at the cap
         return lots, round(per_lot * lots, 2)
 
     def _close(self, b, p, price, reason, now) -> None:
         super()._close(b, p, price, reason, now)
         self._refresh_realized(b)
+        self._daily(b.id, session_date(now), now)
+
+    # -------------------------------------------------------------- journal
+    def _journal(self, b: Book, st, inst: str, q, setup: str, action: str, reason: str,
+                 now: float, stop=None, t1=None, confidence=None) -> None:
+        """Every signal a book sees, taken or skipped (with the reason), in PostgreSQL."""
+        sym = getattr(q, "symbol", None)
+        self.db.execute(
+            "INSERT INTO jr_book_signals (id, ts, ts_iso, day, book, instrument, option_symbol, setup, "
+            "regime, confidence, bid, ask, stop, target1, action, reason) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
+            (stable_id("sbsig", b.id, inst, sym, setup, int(now)), now, iso(now), session_date(now),
+             b.id, inst, sym, setup, str(getattr(st, "_last_market_status", "") or ""), confidence,
+             float(getattr(q, "bid", 0) or 0) or None, float(getattr(q, "ask", 0) or 0) or None,
+             stop, t1, action, reason))
+        self._daily(b.id, session_date(now), now)
+
+    def _daily(self, book: str, day: str, now: float) -> None:
+        """Daily report row per book (jr_book_daily), rebuilt from the ledger and journal."""
+        t = self.db.query_one(
+            "SELECT COUNT(*) AS n, SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END) AS w, "
+            "SUM(CASE WHEN net_pnl <= 0 THEN 1 ELSE 0 END) AS l, COALESCE(SUM(gross_pnl), 0) AS g, "
+            "COALESCE(SUM(costs), 0) AS c, COALESCE(SUM(net_pnl), 0) AS net FROM jr_book_trades "
+            "WHERE book = ? AND status = 'CLOSED' AND substr(exit_ts_iso, 1, 10) = ?", (book, day)) or {}
+        g = self.db.query_one(
+            "SELECT COUNT(*) AS n, SUM(CASE WHEN action = 'TAKEN' THEN 1 ELSE 0 END) AS tk "
+            "FROM jr_book_signals WHERE book = ? AND day = ?", (book, day)) or {}
+        n, tk = int(g.get("n") or 0), int(g.get("tk") or 0)
+        self.db.execute(
+            "INSERT INTO jr_book_daily (book, day, trades, wins, losses, gross_pnl, costs, net_pnl, "
+            "signals, taken, skipped, updated_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (book, day) DO UPDATE SET trades = excluded.trades, wins = excluded.wins, "
+            "losses = excluded.losses, gross_pnl = excluded.gross_pnl, costs = excluded.costs, "
+            "net_pnl = excluded.net_pnl, signals = excluded.signals, taken = excluded.taken, "
+            "skipped = excluded.skipped, updated_ts = excluded.updated_ts",
+            (book, day, int(t.get("n") or 0), int(t.get("w") or 0), int(t.get("l") or 0),
+             round(float(t.get("g") or 0), 2), round(float(t.get("c") or 0), 2),
+             round(float(t.get("net") or 0), 2), n, tk, n - tk, now))
+
+    def daily(self, book: str | None = None, days: int = 60) -> list[dict]:
+        where, args = ("WHERE book = ?", (book,)) if book else (f"WHERE {self.scope_sql}", ())
+        return self.db.query(f"SELECT * FROM jr_book_daily {where} ORDER BY day DESC, book LIMIT ?",
+                             (*args, max(1, days) * len(self.books)))
+
+    def signals(self, book: str | None = None, limit: int = 200) -> list[dict]:
+        where, args = ("WHERE book = ?", (book,)) if book else (f"WHERE {self.scope_sql}", ())
+        return self.db.query(f"SELECT * FROM jr_book_signals {where} ORDER BY ts DESC LIMIT ?",
+                             (*args, max(1, min(limit, 2000))))
 
     # -------------------------------------------------------------- entries
     def _open_long(self, b: Book, st, inst: str, q, stop: float, t1, t2, t3, setup: str,
                    confidence: float | None, now: float) -> None:
-        if b.locked or any(x.instrument == inst for x in b.positions.values()):
-            return
+        def skip(why: str) -> None:
+            self._skip(inst, f"{b.id}: {why}")
+            self._journal(b, st, inst, q, setup, "SKIPPED", why, now, stop, t1, confidence)
+        if b.locked:
+            return skip("book day-locked")
+        if any(x.instrument == inst for x in b.positions.values()):
+            return skip("already holding this instrument")
         bid, ask = float(q.bid or 0), float(q.ask or 0)
         simulated = str(settings.data_provider).lower() == "simulated"
         if not simulated and (bid <= 0 or ask < bid):
-            return self._skip(inst, f"{b.id}: no two-sided quote")
+            return skip("no two-sided quote")
         entry = ask if ask > 0 else float(q.premium or 0)
         lot_size = int(get_spec(inst).lot_size or 0)
         lots, risk = self.size(b, entry, float(stop), lot_size)
         if lots < 1:
-            return self._skip(inst, f"{b.id}: own capital/risk allows 0 lots")
+            return skip("own capital/risk allows 0 lots")
         tid = stable_id("sbook", b.id, inst, q.symbol, int(now))
         p = Pos(tid, inst, q.symbol, lot_size, lots, entry, float(stop), t1, t2, t3, now, entry,
                 mark=entry)
@@ -103,12 +181,15 @@ class StrategyBooks(PaperBooks):
             entry_trigger = setup
         _D.confidence = confidence
         self._open(b, st, _D, p, real, risk, f"{setup} · ask {ask:g} bid {bid:g}", now)
+        self._journal(b, st, inst, q, setup, "TAKEN", f"{lots} lot(s) @ ask {entry:g}", now,
+                      float(stop), t1, confidence)
 
     def _entries(self, st, d, quotes: dict, now: float) -> None:
         inst = st.instrument
         if self._past_cutoff(inst, now):
             return
         self._gapup_entry(st, quotes, now)
+        self._ignition_close_entry(st, d, quotes, now)
         opt = d.recommended_option
         if d.signal != Signal.BUY or not opt or d.stop_loss is None:
             for b in self.books:
@@ -130,6 +211,66 @@ class StrategyBooks(PaperBooks):
             b.last_key[inst] = key
             self._open_long(b, st, inst, q, float(d.stop_loss), d.target1, d.target2,
                             d.target3, s, d.confidence, now)
+        regime = str(getattr(st, "_last_market_status", "") or "").upper()
+        split = ST_REGIME_BOOKS.get(regime)
+        if "SUPERTREND" in trigs and split:
+            b = self._by_id[book_id(split)]
+            if b.last_key.get(inst) != key:
+                b.last_key[inst] = key
+                self._open_long(b, st, inst, q, float(d.stop_loss), d.target1, d.target2,
+                                d.target3, split, d.confidence, now)
+
+    def _ignition_close_entry(self, st, d, quotes: dict, now: float) -> None:
+        """IGNITION_CLOSE: the backend's ignition() on the just-closed 1-min bar (same body and
+        volume factors as the engine), bought at the next ask without waiting for the other
+        entry gates. Stop/targets: vol_levels() on the option's own 1-min ATR."""
+        inst = st.instrument
+        bar = int(now // 60) * 60 - 60          # start of the bar that just closed
+        if self._ign_bar.get(inst) == bar:
+            return
+        self._ign_bar[inst] = bar
+        try:
+            cs = st.provider.futures_candles_live(300) or []
+        except Exception:
+            return
+        cs = [c for c in cs if int(c.time) + 60 <= now]
+        if len(cs) < 15 or int(cs[-1].time) != bar:
+            return
+        import numpy as np
+        o, h, lo, c, v = (np.array([getattr(x, k) for x in cs], dtype=float)
+                          for k in ("open", "high", "low", "close", "volume"))
+        sig = stx.ignition(o, h, lo, c, v, body_factor=settings.ignition_body_factor,
+                           volume_factor=settings.ignition_volume_factor)
+        if sig not in ("IGNITION_UP", "IGNITION_DOWN") or not st._feed_ready():
+            return
+        want = "CE" if sig == "IGNITION_UP" else "PE"
+        b = self._by_id[book_id("IGNITION_CLOSE")]
+        rec = quotes.get(getattr(d, "recommended_option", None) or "")
+        if rec is not None and rec.option_type.value == want:
+            q = rec
+        else:
+            q = self._atm(quotes, want)
+        if q is None:
+            return
+        entry = float(q.ask or q.premium or 0)
+        spec = get_spec(inst)
+        atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None
+        lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
+        if not lv:
+            self._skip(inst, f"{b.id}: no option ATR for levels")
+            return self._journal(b, st, inst, q, "IGNITION_CLOSE", "SKIPPED", "no option ATR for levels", now)
+        self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
+                        round(entry + lv[2], 2), round(entry + lv[3], 2), "IGNITION_CLOSE", None, now)
+
+    @staticmethod
+    def _atm(quotes: dict, want: str):
+        ces = {q.strike: q for q in quotes.values() if q.option_type.value == "CE"}
+        pes = {q.strike: q for q in quotes.values() if q.option_type.value == "PE"}
+        both = [k for k in ces if k in pes and ces[k].premium and pes[k].premium]
+        if not both:
+            return None
+        atm = min(both, key=lambda k: abs(float(ces[k].premium) - float(pes[k].premium)))
+        return (ces if want == "CE" else pes)[atm]
 
     def _gapup_entry(self, st, quotes: dict, now: float) -> None:
         """GAPUP rules (engine/gapup.py) on paper: first window tick with a qualifying
@@ -203,7 +344,7 @@ class StrategyBooks(PaperBooks):
             row["available"] = round(self.available(b), 2)
             row["realized_pnl"] = round(self.realized.get(b.id, 0.0), 2)
             row["unrealized_pnl"] = round(sum(p.unrealized() for p in b.positions.values()), 2)
-        out.update(enabled=self._enabled(), risk_pct=settings.strategy_books_risk_pct,
+        out.update(enabled=self._enabled(), risk_pct=self._risk_pct(),
                    total_capital=sum(b.capital for b in self.books))
         return out
 

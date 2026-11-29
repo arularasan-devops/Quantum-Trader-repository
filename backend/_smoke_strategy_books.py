@@ -29,7 +29,7 @@ settings.daily_lock_steps = ""
 settings.auto_trade_min_confidence = 80.0
 url = os.environ.get("SB_SMOKE_DB_URL") or f"sqlite:///{tempfile.mkdtemp()}/sb.db"
 if os.environ.get("SB_SMOKE_DB_URL"):  # throwaway test DB only
-    for t in ("jr_book_trades", "jr_book_days"):
+    for t in ("jr_book_trades", "jr_book_days", "jr_book_signals", "jr_book_daily"):
         Database(url).execute(f"DROP TABLE IF EXISTS {t}")
 spec = NS(lot_size=65, exchange="NSE")
 sbm.get_spec = pb.get_spec = lambda s: spec
@@ -39,9 +39,9 @@ gapup.in_window = lambda ex, now: False
 
 SB = sbm.StrategyBooks(Database(url))
 ids = [b.id for b in SB.books]
-check("9 books by strategy name", ids == ["S-" + s for s in sbm.STRATEGIES], ids)
+check("12 books by strategy name", len(ids) == 12 and ids == ["S-" + s for s in sbm.STRATEGIES], ids)
 check("each book ₹2,50,000", all(b.capital == 250000 for b in SB.books))
-check("total ₹22,50,000", SB.summary()["total_capital"] == 2250000)
+check("total ₹30,00,000 (12 x 2.5L)", SB.summary()["total_capital"] == 3000000)
 
 now = time.time()
 st = NS(instrument="NIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
@@ -107,6 +107,61 @@ SB_r._by_id["S-GAPUP"].positions.clear()
 SB_r.on_tick(st_s, NS(**{**dec.__dict__, "signal": Signal.HOLD}), chain, now + 6)
 check("no second GAPUP entry after a restart",
       SB_r.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='S-GAPUP'")["n"] == 1)
+
+# SUPERTREND split by regime
+for b in SB.books:
+    b.positions.clear()
+st_t = NS(instrument="BANKNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
+          provider=NS(day_ohlc=lambda: {}))
+dst = NS(**{**dec.__dict__, "recommended_option": "B_CE", "entry_trigger": "SUPERTREND",
+            "entry_triggers": ["SUPERTREND"]})
+gapup.in_window = lambda ex, now: False
+SB.on_tick(st_t, dst, [q("B_CE", 120.0)], now + 10)
+held = {b.id for b in SB.books if b.positions}
+check("SUPERTREND in TRENDING -> SUPERTREND + TRENDING_SUPERTREND books",
+      held == {"S-SUPERTREND", "S-TRENDING_SUPERTREND"}, held)
+st_b = NS(instrument="CRUDEOIL", _last_market_status="BREAKOUT_MODE", _feed_ready=lambda: True,
+          provider=NS(day_ohlc=lambda: {}))
+SB.on_tick(st_b, NS(**{**dst.__dict__, "recommended_option": "C_CE"}), [q("C_CE", 120.0)], now + 11)
+check("SUPERTREND in BREAKOUT_MODE -> BREAKOUT_SUPERTREND book",
+      "CRUDEOIL" in SB._by_id["S-BREAKOUT_SUPERTREND"].positions
+      and "CRUDEOIL" not in SB._by_id["S-TRENDING_SUPERTREND"].positions)
+
+# IGNITION_CLOSE: ignition on the just-closed 1-min bar, bought at the ask, vol_levels stops
+from app.models import Candle  # noqa: E402
+t_now = (int(time.time()) // 60) * 60 + 5
+bar = t_now - 5 - 60
+cs = [Candle(time=bar - 60 * (20 - i), open=100.0, high=100.3, low=99.8, close=100.1, volume=1000.0)
+      for i in range(20)]
+cs.append(Candle(time=bar, open=100.1, high=101.6, low=100.0, close=101.5, volume=5000.0))
+cs.append(Candle(time=bar + 60, open=101.5, high=101.6, low=101.4, close=101.5, volume=100.0))  # forming
+st_i = NS(instrument="SENSEX", _last_market_status="TRENDING", _feed_ready=lambda: True,
+          provider=NS(day_ohlc=lambda: {}, futures_candles_live=lambda n: cs),
+          _option_atr=lambda sym: 4.0)
+SB._ign_bar.clear()
+ich = [q("X_CE", 200.0, "CE", 80000.0), q("X_PE", 198.0, "PE", 80000.0)]
+SB.on_tick(st_i, NS(**{**dec.__dict__, "signal": Signal.HOLD}), ich, t_now)
+ip = SB._by_id["S-IGNITION_CLOSE"].positions.get("SENSEX")
+from app.engine.decision import vol_levels  # noqa: E402
+lv = vol_levels(200.0, 4.0, "NSE", 65)
+check("IGNITION_CLOSE bought ATM CE at the ask on the ignition bar close",
+      ip is not None and ip.option == "X_CE" and ip.entry == 200.0, ip)
+check("IGNITION_CLOSE stop/T1 from vol_levels", ip and ip.stop == round(200 - lv[0], 2)
+      and ip.t1 == round(200 + lv[1], 2), (ip, lv))
+SB.on_tick(st_i, NS(**{**dec.__dict__, "signal": Signal.HOLD}), ich, t_now + 1)
+check("IGNITION_CLOSE once per bar",
+      SB.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='S-IGNITION_CLOSE'")["n"] == 1)
+
+# journal + daily report in the DB
+sg = SB.signals()
+check("signal journal has TAKEN rows with setup", any(r["action"] == "TAKEN" and r["book"] == "S-IGNITION_CLOSE"
+                                                      for r in sg), sg[:3])
+SB.on_tick(st_t, NS(**{**dst.__dict__, "recommended_option": "B_CE2"}), [q("B_CE2", 120.0)], now + 12)
+check("signal journal records SKIPPED with reason",
+      any(r["action"] == "SKIPPED" and r["reason"] == "already holding this instrument" for r in SB.signals()))
+dl = {r["book"]: r for r in SB.daily()}
+check("daily report row per book", "S-PULLBACK" in dl and dl["S-PULLBACK"]["trades"] >= 1
+      and round(dl["S-PULLBACK"]["net_pnl"], 2) == round(lp, 2), dl.get("S-PULLBACK"))
 
 # isolation from the existing Paper Books board, restart, off switch
 PB = pb.PaperBooks(Database(url))

@@ -548,6 +548,7 @@ export default function Page() {
         /* Six parallel PAPER books (5L/10L/15L x FULL/RISK) on the same signals. */
         <>
           <StrategyBooksBoard />
+          <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
           <PaperBooksBoard />
         </>
       ) : view === "reports" ? (
