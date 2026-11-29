@@ -657,6 +657,8 @@ def run_trades(root, cs, sigs, od, args, cov):
                 continue
             stop, t1, t2, t3 = entry - lv[0], entry + lv[1], entry + lv[2], entry + lv[3]
             t_end = min(first[0] + hold, session_end(root, te))
+            if first[0] >= t_end:   # fill would land at/after square-off: no trade
+                continue
             rev = ul_reversal_ts(cs, ie, up, t_end)
             for ex in EXITS:
                 r = simulate(bars, first[0], entry, stop, t1, t2, t3, atr0, t_end, ex, rev,
