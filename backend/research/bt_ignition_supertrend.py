@@ -187,15 +187,21 @@ class Cache:
         p = self.path(key, ym)
         if not os.path.exists(p):
             return None
-        with gzip.open(p, "rt") as f:
-            return [Candle(time=int(a), open=float(b), high=float(c), low=float(d), close=float(e), volume=float(g))
-                    for a, b, c, d, e, g in csv.reader(f)]
+        try:
+            with gzip.open(p, "rt") as f:
+                return [Candle(time=int(a), open=float(b), high=float(c), low=float(d), close=float(e),
+                               volume=float(g)) for a, b, c, d, e, g in csv.reader(f)]
+        except (OSError, EOFError, ValueError, csv.Error):
+            return None   # damaged cache month: download it again
 
     def save(self, key, ym, cs):
-        with gzip.open(self.path(key, ym), "wt", newline="") as f:
+        p = self.path(key, ym)
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with gzip.open(tmp, "wt", newline="") as f:
             w = csv.writer(f)
             for c in cs:
                 w.writerow([c.time, c.open, c.high, c.low, c.close, c.volume])
+        os.replace(tmp, p)
 
 
 def months(d0, d1):
@@ -815,6 +821,12 @@ def main():
     strategies = [x.strip().upper() for x in args.strategies.split(",") if x.strip().upper() in STRATS]
     d0, d1 = dt.date.fromisoformat(args.d0), dt.date.fromisoformat(args.d1)
     os.makedirs(args.out, exist_ok=True)
+    import fcntl
+    lock = open(os.path.join(args.out, ".run.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("Another backtest run is already in progress (lock held) - not starting a second one.")
     cov = {"verify": {}, "underlying": {}, "option": {}}
     print(f"RESEARCH ONLY - no orders, no LIVE setting changes. Range {d0} .. {d1}; instruments {args.instruments}; "
           f"strategies {strategies}")
