@@ -635,7 +635,7 @@ def run_trades(root, cs, sigs, od, args, cov):
             if first is None:
                 continue
             entry = first[1]
-            atr0 = atr_of(bars, te)
+            atr0 = atr_of(bars, first[0] - 1)   # only data completed before the fill
             lv = vol_levels(entry, atr0, INSTR[root][1], lot) if atr0 else None
             if not lv:
                 continue
