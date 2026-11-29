@@ -161,8 +161,14 @@ def master_rows(br, root, kind):
     return out
 
 
+KNOWN_INDEX_TOKENS = {"NIFTY": "99926000", "BANKNIFTY": "99926009", "SENSEX": "99919000"}
+
+
 def index_token(br, root):
     rows = master_rows(br, root, "IDX")
+    known = [r for r in rows if str(r.get("token")) == KNOWN_INDEX_TOKENS.get(root)]
+    if known:
+        return known[0]["token"], known[0]["symbol"]
     pref = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "SENSEX": "SENSEX"}[root]
     rows.sort(key=lambda r: (0 if (r.get("name") or "").upper().replace(" ", "") == pref else 1, len(r.get("symbol") or "")))
     return (rows[0]["token"], rows[0]["symbol"]) if rows else (None, None)
