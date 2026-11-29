@@ -403,7 +403,7 @@ class OptionData:
         self.listed = {}
 
     def snapshot_path(self, root, side, strike, t0, t1):
-        """[(ts, bid, ask)] of the strike the live chain held at t0 (its nearest expiry), exact symbol kept."""
+        """[(ts, bid, ask)] of the strike the live chain held at t0 (its nearest expiry then), exact symbol kept."""
         if self.hdb is None:
             return None, None
         try:
@@ -411,17 +411,22 @@ class OptionData:
                                     "ORDER BY ts", (root, int(t0) - 45 * 60, int(t1))).fetchall()
         except sqlite3.Error:
             return None, None
-        sym, out = None, []
+        parsed = []
         for ts, payload in rows:
             try:
-                q = json.loads(payload)
+                parsed.append((int(ts), json.loads(payload)))
             except ValueError:
                 continue
-            if sym is None:
-                c = [x for x in q if x.get("option_type") == side and abs(float(x.get("strike") or 0) - strike) < 1e-6]
-                if not c:
-                    continue
+        sym, out = None, []
+        sel = [p for p in parsed if p[0] <= t0][-1:] + [p for p in parsed if p[0] > t0]  # chain at t0, else next
+        for _ts, q in sel:
+            c = [x for x in q if x.get("option_type") == side and abs(float(x.get("strike") or 0) - strike) < 1e-6]
+            if c:
                 sym = c[0]["symbol"]
+                break
+        if sym is None:
+            return None, None
+        for ts, q in parsed:
             x = next((x for x in q if x.get("symbol") == sym), None)
             if x and x.get("bid") and x.get("ask") and x["bid"] > 0 and x["ask"] > 0:
                 out.append((int(ts), float(x["bid"]), float(x["ask"])))
