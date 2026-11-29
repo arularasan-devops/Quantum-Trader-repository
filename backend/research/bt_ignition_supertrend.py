@@ -223,13 +223,14 @@ def underlying(br, cache, root, d0, d1, refresh, cov):
         else:
             futs = sorted((_exp(r.get("expiry")), r["token"], r["symbol"]) for r in master_rows(br, root, "FUT"))
             futs = [f for f in futs if f[0]]
-    out, src_count = [], defaultdict(int)
+    out, src_count, gaps = [], defaultdict(int), []
     today = dt.date.today()
     for y, m in months(d0, d1):
         ym = f"{y}{m:02d}"
         key = f"{root}_UL"
         cur_month = (y, m) == (today.year, today.month)
         cs = None if (refresh or cur_month) else cache.load(key, ym)
+        damaged = cs is None and not (refresh or cur_month) and os.path.exists(cache.path(key, ym))
         if cs is None:
             a = max(d0, dt.date(y, m, 1))
             b = min(d1, (dt.date(y + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1)))
@@ -253,12 +254,15 @@ def underlying(br, cache, root, d0, d1, refresh, cov):
                     src_count["repo CRUDEOIL_ONE_MINUTE.jsonl.gz"] += len(cs)
             if cs and not cur_month:
                 cache.save(key, ym, cs)
+            if not cs:
+                gaps.append(ym + (" (damaged cache)" if damaged else ""))
         else:
             src_count["cache"] += len(cs)
         out += cs
     out = sorted({c.time: c for c in out}.values(), key=lambda c: c.time)
     cov["underlying"][root] = {"bars": len(out), "first": hm(out[0].time) if out else None,
-                               "last": hm(out[-1].time) if out else None, "sources": dict(src_count)}
+                               "last": hm(out[-1].time) if out else None, "sources": dict(src_count),
+                               "months_without_data": gaps}
     return out
 
 
@@ -757,6 +761,8 @@ def report(summary, cov, args):
     print("2. DATA COVERAGE")
     for root, c in cov["underlying"].items():
         print(f"   {root:<9} underlying 1-min: {c['bars']} bars {c['first']} .. {c['last']}  sources {c['sources']}")
+        if c.get("months_without_data"):
+            print(f"             MISSING months (no bars, excluded): {', '.join(c['months_without_data'])}")
     for root, c in cov["option"].items():
         print(f"   {root:<9} option pricing per signal: {c}")
     for mode, unit in (("UNDERLYING_POINTS", "R (underlying, NOT option P&L)"), ("OPTION_RUPEES", "₹ after charges, 1 contract lot")):
@@ -855,6 +861,8 @@ def main():
         c0["last"] = u.get("last") or c0["last"]
         for k, v in (u.get("sources") or {}).items():
             c0["sources"][k] = c0["sources"].get(k, 0) + v
+        gl = c0.setdefault("months_without_data", [])
+        gl += [g for g in u.get("months_without_data", []) if g not in gl]
         if len(cs) <= TAIL:
             print(f"   {root}: no underlying data - skipped")
             continue
