@@ -182,7 +182,7 @@ class SyedBooks(StrategyBooks):
     # --------------------------------------------------------------- entries
     def _entries(self, st, d, quotes: dict, now: float) -> None:
         inst = st.instrument
-        if inst.upper() not in instruments() or self._past_cutoff(inst, now):
+        if inst.upper() not in instruments():
             return
         k = int(now) // TF * TF - TF          # start of the 3m bar that just closed
         if self._bar3.get(inst) == k:
@@ -200,6 +200,8 @@ class SyedBooks(StrategyBooks):
         today = [c for c in cs if session_date(float(c.time)) == day]
         if today:
             self._save_levels(inst, day, today)
+        if self._past_cutoff(inst, now):
+            return   # levels keep updating to the session close; no new entries
         day_bars = [x for x in b3 if session_date(float(x[0])) == day]
         prev = self._prev_levels(st, inst, day)
         sig = signals(day_bars, b3, np.array([c.close for c in cs], dtype=float), prev,
