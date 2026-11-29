@@ -499,12 +499,15 @@ def ema(vals, n=5):
 
 
 # ------------------------------------------------------------------ 4. simulation
-def simulate(bars, t_entry_after, entry_px, stop, t1, t2, t3, atr0, t_end, exit_rule, ul_rev_ts=None):
+def simulate(bars, t_entry_after, entry_px, stop, t1, t2, t3, atr0, t_end, exit_rule, ul_rev_ts=None,
+             inclusive=False, floor=None):
     """bars: (ts, buy, low, high, close) after entry. SL first if a bar touches both. Returns a dict."""
     stp, peak, hits, res = stop, entry_px, {}, None
     closes = []
-    for ts, _b, lo, hi, cl in bars:
-        if ts <= t_entry_after:
+    def live(ts):  # inclusive: the fill was at this bar's open, so the rest of the bar still counts
+        return ts >= t_entry_after if inclusive else ts > t_entry_after
+    for ts, _b, lo, hi, cl, *_ in bars:
+        if not live(ts):
             continue
         if ts > t_end:
             break
@@ -539,11 +542,11 @@ def simulate(bars, t_entry_after, entry_px, stop, t1, t2, t3, atr0, t_end, exit_
             if ul_rev_ts is not None and ts >= ul_rev_ts:
                 res = (cl, "REVERSAL", ts); break
     if res is None:
-        last = [b for b in bars if t_entry_after < b[0] <= t_end]
+        last = [b for b in bars if live(b[0]) and b[0] <= t_end]
         if not last:
             return None
         res = (last[-1][4], "TIME", last[-1][0])
-    window = [b for b in bars if t_entry_after < b[0] <= t_end]
+    window = [b for b in bars if live(b[0]) and b[0] <= t_end]
     hi_all = max((b[3] for b in window), default=entry_px)
     lo_all = min((b[2] for b in window), default=entry_px)
     peak_before = max([entry_px] + [b[3] for b in window if b[0] <= res[2]])
@@ -643,7 +646,8 @@ def run_trades(root, cs, sigs, od, args, cov):
             t_end = min(first[0] + hold, session_end(root, te))
             rev = ul_reversal_ts(cs, ie, up, t_end)
             for ex in EXITS:
-                r = simulate(bars, first[0], entry, stop, t1, t2, t3, atr0, t_end, ex, rev)
+                r = simulate(bars, first[0], entry, stop, t1, t2, t3, atr0, t_end, ex, rev,
+                             inclusive=kind != "BIDASK", floor=0.05)
                 if r:
                     ch = option_costs.charges(entry, r["exit_px"], lot, root).total
                     trades.append(row(s, "OPTION_RUPEES", ev, ex, first[0], entry, stop, t1, r, lot, ch, sym, expiry,
