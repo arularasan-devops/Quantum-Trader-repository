@@ -462,10 +462,11 @@ class OptionData:
 
 
 def to_points(path_kind, raw, slip):
-    """Normalise to bars: (ts, buy_price, low_sell, high_sell, close_sell). Bid/ask paths: buy=ask, sell=bid."""
+    """Normalise to bars: (ts, buy_price, low_sell, high_sell, close_sell, open_sell). Bid/ask: buy=ask, sell=bid."""
     if path_kind == "BIDASK":
-        return [(ts, a, b, b, b) for ts, b, a in raw]
-    return [(c.time, c.open * (1 + slip), c.low * (1 - slip), c.high * (1 - slip), c.close * (1 - slip)) for c in raw]
+        return [(ts, a, b, b, b, b) for ts, b, a in raw]
+    return [(c.time, c.open * (1 + slip), c.low * (1 - slip), c.high * (1 - slip), c.close * (1 - slip),
+             c.open * (1 - slip)) for c in raw]
 
 
 def atr_of(bars, end_ts, n=None):
@@ -506,7 +507,7 @@ def simulate(bars, t_entry_after, entry_px, stop, t1, t2, t3, atr0, t_end, exit_
     closes = []
     def live(ts):  # inclusive: the fill was at this bar's open, so the rest of the bar still counts
         return ts >= t_entry_after if inclusive else ts > t_entry_after
-    for ts, _b, lo, hi, cl, *_ in bars:
+    for ts, _b, lo, hi, cl, op in bars:
         if not live(ts):
             continue
         if ts > t_end:
@@ -515,7 +516,8 @@ def simulate(bars, t_entry_after, entry_px, stop, t1, t2, t3, atr0, t_end, exit_
         mins = round((ts - t_entry_after) / 60.0, 1)
         if lo <= stp:  # conservative: stop before any target on the same bar
             hits.setdefault("SL" if stp < entry_px else "STOP_PROTECT", mins)
-            res = (min(stp, max(lo, 0.05)) if lo < stp else stp, "SL" if stp == stop else "PROTECT", ts)
+            px = min(stp, op)  # at the stop, or at the open when the bar gapped through it
+            res = (max(px, floor) if floor is not None else px, "SL" if stp == stop else "PROTECT", ts)
             break
         for name, lvl in (("T1", t1), ("T2", t2), ("T3", t3)):
             if hi >= lvl and name not in hits:
@@ -598,7 +600,7 @@ def run_trades(root, cs, sigs, od, args, cov):
             te = cs[ie].time
             t_end = min(te + hold, session_end(root, te))
             sgn = 1 if up else -1
-            bars = [(c.time, c.close * sgn, c.low if up else -c.high, c.high if up else -c.low, c.close * sgn)
+            bars = [(c.time, c.close * sgn, c.low if up else -c.high, c.high if up else -c.low, c.close * sgn, c.open * sgn)
                     for c in cs[ie + 1:ie + 1 + args.max_hold_min + 2]]
             e = cs[ie].close * sgn
             a = s["atr_u"]
