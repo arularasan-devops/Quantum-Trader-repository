@@ -216,13 +216,12 @@ class SyedBooks(StrategyBooks):
             key = (b.id, inst, day, want)
             if key in self._done:
                 continue
-            self._done.add(key)
             q = self._atm(quotes, want)
             if q is None:
                 continue
-            if self.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE book = ? AND instrument = ? "
-                                 "AND setup = ? AND entry_ts >= ?", (b.id, inst, setup, d0))["n"]:
-                continue  # one entry per side per day, also across a restart
+            if self._traded(b, inst, setup, d0):
+                self._done.add(key)  # one entry per side per day, also across a restart
+                continue
             entry = float(q.ask or q.premium or 0)
             atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None
             lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
@@ -231,6 +230,13 @@ class SyedBooks(StrategyBooks):
                 continue
             self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
                             round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now)
+            if self._traded(b, inst, setup, d0):
+                self._done.add(key)  # only a real paper buy uses the day's slot
+
+    def _traded(self, b, inst: str, setup: str, d0: float) -> bool:
+        return bool(self.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE book = ? AND "
+                                      "instrument = ? AND setup = ? AND entry_ts >= ?",
+                                      (b.id, inst, setup, d0))["n"])
 
     def summary(self) -> dict:
         out = super().summary()

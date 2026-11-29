@@ -74,6 +74,13 @@ def q(sym, prem, typ, strike=25000.0):
 
 
 chain = [q("N_CE", 150.0, "CE"), q("N_PE", 149.0, "PE")]
+hold0 = NS(signal=Signal.HOLD, recommended_option=None, entry_trigger=None, entry_triggers=[],
+           confidence=0.0, stop_loss=None, target1=None, target2=None, target3=None, option_type=None)
+st0 = NS(**{**st.__dict__, "_option_atr": lambda s: None})
+SY.on_tick(st0, hold0, chain, now)
+check("no ATR: skipped, journaled, no trade", not SY._by_id["Y-PDH_PDL"].positions
+      and any(r["reason"] == "no option ATR for levels" for r in SY.signals()))
+SY._bar3.clear()  # same bar re-evaluated once ATR is available
 hold = NS(signal=Signal.HOLD, recommended_option=None, entry_trigger=None, entry_triggers=[],
           confidence=0.0, stop_loss=None, target1=None, target2=None, target3=None, option_type=None)
 SY.on_tick(st, hold, chain, now)
