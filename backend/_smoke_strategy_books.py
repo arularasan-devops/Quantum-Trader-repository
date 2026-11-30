@@ -140,6 +140,15 @@ check("flip in TRENDING -> TRENDING_SUPERTREND book (LIVE flag off)",
 check("flip in BREAKOUT_MODE -> BREAKOUT_SUPERTREND book",
       "CRUDEOIL" in SB._by_id["S-BREAKOUT_SUPERTREND"].positions
       and "CRUDEOIL" not in SB._by_id["S-TRENDING_SUPERTREND"].positions)
+st_y = NS(instrument="MIDCPNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
+          provider=NS(day_ohlc=lambda: {}, futures_candles_live=lambda n: fl), _option_atr=lambda s: 4.0)
+stale = [q("M_CE", 120.0, "CE", 1.0), q("M_PE", 119.0, "PE", 1.0)]
+for x in stale:
+    x.book_ts = bar_st + 30  # quoted before the signal bar closed
+SB.on_tick(st_y, hold, stale, t_st)
+check("stale bid/ask (before the bar close) is not used as a fill",
+      "MIDCPNIFTY" not in SB._by_id["S-TRENDING_SUPERTREND"].positions
+      and any(r["reason"] == "bid/ask older than the signal candle close" for r in SB.signals()))
 check("flip in another regime -> neither book",
       not any("FINNIFTY" in SB._by_id[k].positions for k in ("S-TRENDING_SUPERTREND", "S-BREAKOUT_SUPERTREND")))
 st_t = NS(instrument="BANKNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,

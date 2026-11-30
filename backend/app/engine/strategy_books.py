@@ -242,21 +242,28 @@ class StrategyBooks(PaperBooks):
         sig = stx.ignition(o, h, lo, c, v, body_factor=settings.ignition_body_factor,
                            volume_factor=settings.ignition_volume_factor)
         if sig in ("IGNITION_UP", "IGNITION_DOWN"):
-            self._bar_buy(st, d, quotes, "IGNITION_CLOSE", "CE" if sig == "IGNITION_UP" else "PE", now)
+            self._bar_buy(st, d, quotes, "IGNITION_CLOSE", "CE" if sig == "IGNITION_UP" else "PE", now,
+                          bar + 60)
         split = ST_REGIME_BOOKS.get(str(getattr(st, "_last_market_status", "") or "").upper())
         if split:
             flip = ind.supertrend_flip(h, lo, c, settings.supertrend_period,
                                        settings.supertrend_multiplier, settings.supertrend_confirm_bars)
             if flip in ("FLIP_UP", "FLIP_DOWN"):
-                self._bar_buy(st, d, quotes, split, "CE" if flip == "FLIP_UP" else "PE", now)
+                self._bar_buy(st, d, quotes, split, "CE" if flip == "FLIP_UP" else "PE", now, bar + 60)
 
-    def _bar_buy(self, st, d, quotes: dict, strategy: str, want: str, now: float) -> None:
+    def _bar_buy(self, st, d, quotes: dict, strategy: str, want: str, now: float,
+                 t_close: float | None = None) -> None:
         inst = st.instrument
         b = self._by_id[book_id(strategy)]
         rec = quotes.get(getattr(d, "recommended_option", None) or "")
         q = rec if rec is not None and rec.option_type.value == want else self._atm(quotes, want)
         if q is None:
             return
+        bts = getattr(q, "book_ts", None)
+        if t_close is not None and bts is not None and float(bts) < t_close:
+            self._skip(inst, f"{b.id}: bid/ask older than the signal candle close")
+            return self._journal(b, st, inst, q, strategy, "SKIPPED",
+                                 "bid/ask older than the signal candle close", now)
         entry = float(q.ask or q.premium or 0)
         spec = get_spec(inst)
         atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None

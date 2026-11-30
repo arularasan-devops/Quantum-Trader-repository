@@ -222,6 +222,10 @@ class SyedBooks(StrategyBooks):
             if self._traded(b, inst, setup, d0):
                 self._done.add(key)  # one entry per side per day, also across a restart
                 continue
+            bts = getattr(q, "book_ts", None)
+            if bts is not None and float(bts) < k + TF:
+                self._journal(b, st, inst, q, setup, "SKIPPED", "bid/ask older than the signal candle close", now)
+                continue
             entry = float(q.ask or q.premium or 0)
             atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None
             lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
