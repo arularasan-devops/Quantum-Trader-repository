@@ -142,7 +142,7 @@ class SyedBooks(StrategyBooks):
         self._last_cs: dict[str, list] = {}
         self._bar3: dict[str, int] = {}
         self._done: set[tuple] = set()
-        self._noted: set[tuple] = set()
+        self._retry: dict[str, list] = {}
         self._load()
         for b in self.books:
             self._refresh_realized(b)
@@ -186,6 +186,7 @@ class SyedBooks(StrategyBooks):
         inst = st.instrument
         if inst.upper() not in instruments():
             return
+        self._retry_syed(st, quotes, now)
         k = int(now) // TF * TF - TF          # start of the 3m bar that just closed
         if self._bar3.get(inst) == k:
             return
@@ -198,7 +199,7 @@ class SyedBooks(StrategyBooks):
         if not b3 or b3[-1][0] != k:
             return
         self._bar3[inst] = k
-        retry = False
+        self._last_cs[inst] = cs
         day = session_date(now)
         today = [c for c in cs if session_date(float(c.time)) == day]
         if today:
@@ -212,42 +213,52 @@ class SyedBooks(StrategyBooks):
         if not sig or not st._feed_ready():
             return
         d0 = time.mktime(time.strptime(day, "%Y-%m-%d")) - time.timezone - 19800
-        spec = get_spec(inst)
         for s, want in sig.items():
-            b = self._by_id[book_id(s)]
-            setup = f"{s} {want}"
-            key = (b.id, inst, day, want)
-            if key in self._done:
-                continue
-            q = self._atm(quotes, want)
-            if q is None:
-                continue
-            if self._traded(b, inst, setup, d0):
-                self._done.add(key)  # one entry per side per day, also across a restart
-                continue
-            bts = getattr(q, "book_ts", None)
-            if bts is not None and float(bts) < k + TF:
-                if now <= k + TF + RETRY_SEC:
-                    retry = True   # re-evaluate this bar on the next ticks for a post-close book
-                elif (key, k) not in self._noted:
-                    self._noted.add((key, k))
-                    self._journal(b, st, inst, q, setup, "SKIPPED",
-                                  "no fresh bid/ask after the signal candle close", now)
-                continue
-            entry = float(q.ask or q.premium or 0)
-            atr, note = option_atr(st, q.symbol, cs)
-            lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
-            if not lv:
-                if (key, k) not in self._noted:
-                    self._noted.add((key, k))
-                    self._journal(b, st, inst, q, setup, "SKIPPED", "no option ATR for levels", now)
-                continue
-            self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
-                            round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now, note)
-            if self._traded(b, inst, setup, d0):
-                self._done.add(key)  # only a real paper buy uses the day's slot
-        if retry:
-            self._bar3.pop(inst, None)
+            item = (s, want, k + TF, d0)
+            if self._try_syed(st, quotes, inst, item, now) == "stale":
+                self._retry.setdefault(inst, []).append(item)
+
+    def _retry_syed(self, st, quotes: dict, now: float) -> None:
+        """Only the signals whose book was stale at their close; until RETRY_SEC has passed."""
+        inst = st.instrument
+        keep = []
+        for item in self._retry.get(inst, []):
+            s, want, t_close, _d0 = item
+            if now > t_close + RETRY_SEC:
+                self._journal(self._by_id[book_id(s)], st, inst, None, f"{s} {want}", "SKIPPED",
+                              "no fresh bid/ask after the signal candle close", now)
+            elif not st._feed_ready() or self._try_syed(st, quotes, inst, item, now) == "stale":
+                keep.append(item)
+        self._retry[inst] = keep
+
+    def _try_syed(self, st, quotes: dict, inst: str, item: tuple, now: float) -> str | None:
+        s, want, t_close, d0 = item
+        b = self._by_id[book_id(s)]
+        setup = f"{s} {want}"
+        key = (b.id, inst, session_date(now), want)
+        if key in self._done:
+            return None
+        q = self._atm(quotes, want)
+        if q is None:
+            return None
+        if self._traded(b, inst, setup, d0):
+            self._done.add(key)  # one entry per side per day, also across a restart
+            return None
+        bts = getattr(q, "book_ts", None)
+        if bts is not None and float(bts) < t_close:
+            return "stale"
+        spec = get_spec(inst)
+        entry = float(q.ask or q.premium or 0)
+        atr, note = option_atr(st, q.symbol, self._last_cs.get(inst))
+        lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
+        if not lv:
+            self._journal(b, st, inst, q, setup, "SKIPPED", "no option ATR for levels", now)
+            return None
+        self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
+                        round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now, note)
+        if self._traded(b, inst, setup, d0):
+            self._done.add(key)  # only a real paper buy uses the day's slot
+        return None
 
     def _traded(self, b, inst: str, setup: str, d0: float) -> bool:
         return bool(self.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE book = ? AND "

@@ -83,7 +83,7 @@ class StrategyBooks(PaperBooks):
             self.db.execute(ddl)
         self._ign_bar: dict[str, int] = {}
         self._last_cs: dict[str, list] = {}
-        self._retry: dict[str, tuple] = {}
+        self._retry: dict[str, list] = {}
         cap = float(settings.strategy_books_capital)
         self.books = [Book(book_id(s), cap, "RISK") for s in STRATEGIES]
         self._by_id = {b.id: b for b in self.books}
@@ -245,15 +245,10 @@ class StrategyBooks(PaperBooks):
         Bought at the next ask; stop/targets from vol_levels() on the option's own ATR."""
         inst = st.instrument
         bar = int(now // 60) * 60 - 60          # start of the bar that just closed
+        self._retry_pending(st, d, quotes, now)
         if self._ign_bar.get(inst) == bar:
-            rb, pend = self._retry.get(inst, (None, []))
-            if rb == bar and pend and now <= bar + 60 + RETRY_SEC:  # stale book at the close: retry
-                self._retry[inst] = (bar, [x for x in pend
-                                           if self._bar_buy(st, d, quotes, x[0], x[1], now, bar + 60,
-                                                            quiet=True) == "stale"])
             return
         self._ign_bar[inst] = bar
-        self._retry[inst] = (bar, [])
         try:
             cs = st.provider.futures_candles_live(300) or []
         except Exception:
@@ -278,11 +273,27 @@ class StrategyBooks(PaperBooks):
                                        settings.supertrend_multiplier, settings.supertrend_confirm_bars)
             if flip in ("FLIP_UP", "FLIP_DOWN"):
                 todo.append((split, "CE" if flip == "FLIP_UP" else "PE"))
-        self._retry[inst] = (bar, [x for x in todo
-                                   if self._bar_buy(st, d, quotes, x[0], x[1], now, bar + 60) == "stale"])
+        for strat, want in todo:
+            if self._bar_buy(st, d, quotes, strat, want, now, bar + 60) == "stale":
+                self._retry.setdefault(inst, []).append((strat, want, bar + 60))
+
+    def _retry_pending(self, st, d, quotes: dict, now: float) -> None:
+        """Signals whose option book was older than their candle close: retried on every
+        tick (feed ready) until a post-close bid/ask arrives or RETRY_SEC has passed."""
+        inst = st.instrument
+        keep = []
+        for strat, want, t_close in self._retry.get(inst, []):
+            if now > t_close + RETRY_SEC:
+                b = self._by_id[book_id(strat)]
+                self._skip(inst, f"{b.id}: no fresh bid/ask after the signal candle close")
+                self._journal(b, st, inst, None, strat, "SKIPPED",
+                              "no fresh bid/ask after the signal candle close", now)
+            elif not st._feed_ready() or self._bar_buy(st, d, quotes, strat, want, now, t_close) == "stale":
+                keep.append((strat, want, t_close))
+        self._retry[inst] = keep
 
     def _bar_buy(self, st, d, quotes: dict, strategy: str, want: str, now: float,
-                 t_close: float | None = None, quiet: bool = False) -> str | None:
+                 t_close: float | None = None) -> str | None:
         inst = st.instrument
         b = self._by_id[book_id(strategy)]
         rec = quotes.get(getattr(d, "recommended_option", None) or "")
@@ -291,12 +302,7 @@ class StrategyBooks(PaperBooks):
             return
         bts = getattr(q, "book_ts", None)
         if t_close is not None and bts is not None and float(bts) < t_close:
-            if now > t_close + RETRY_SEC:
-                self._skip(inst, f"{b.id}: no fresh bid/ask after the signal candle close")
-                self._journal(b, st, inst, q, strategy, "SKIPPED",
-                              "no fresh bid/ask after the signal candle close", now)
-                return None
-            return "stale"   # retried on the next ticks until a post-close book arrives
+            return "stale"   # queued; retried on the next ticks until a post-close book arrives
         entry = float(q.ask or q.premium or 0)
         spec = get_spec(inst)
         atr, note = option_atr(st, q.symbol, self._last_cs.get(inst))

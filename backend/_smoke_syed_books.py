@@ -95,6 +95,28 @@ check("stop/T1 from vol_levels", p and p.stop == round(150 - lv[0], 2) and p.t1 
 SY.on_tick(st, hold, chain, now + 1)
 check("once per 3m bar / side / day",
       SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-PDH_PDL'")["n"] == 1)
+# stale book at the close: only that signal is retried, and only within RETRY_SEC
+SY._by_id["Y-PDH_PDL"].positions.clear()
+SY.db.execute("DELETE FROM jr_book_trades WHERE book = 'Y-PDH_PDL'")
+SY._done.clear(); SY._bar3.clear(); SY._retry.clear()
+sc = [q("N_CE", 150.0, "CE"), q("N_PE", 149.0, "PE")]
+for x in sc:
+    x.book_ts = k + 100  # before the 3m close (k + 180)
+SY.on_tick(st, hold, sc, now)
+check("stale book: no fill, queued for retry", not SY._by_id["Y-PDH_PDL"].positions
+      and [i[0] for i in SY._retry.get("NIFTY", [])] == ["PDH_PDL"], SY._retry)
+for x in sc:
+    x.book_ts = k + 181
+SY.on_tick(st, hold, sc, now + 30)
+check("retry fills once a post-close book arrives", "NIFTY" in SY._by_id["Y-PDH_PDL"].positions
+      and not SY._retry.get("NIFTY"))
+n_g = SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-GAP_ORB'")["n"]
+SY._retry["NIFTY"] = [("GAP_ORB", "CE", now - 200, 0.0)]
+SY.on_tick(st, hold, sc, now + 31)
+check("expired retry is journaled as skipped, not filled", not SY._retry.get("NIFTY")
+      and SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-GAP_ORB'")["n"] == n_g
+      and any(r["book"] == "Y-GAP_ORB" and r["reason"] == "no fresh bid/ask after the signal candle close"
+              for r in SY.signals()))
 st_c = NS(**{**st.__dict__, "instrument": "CRUDEOIL"})
 sy._books = SY
 sy.on_tick(st_c, hold, chain, now + 2)

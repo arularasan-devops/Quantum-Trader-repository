@@ -153,6 +153,13 @@ for x in stale:
 SB.on_tick(st_y, hold, stale, t_st + 1)
 check("the same signal fills once a post-close bid/ask arrives",
       "MIDCPNIFTY" in SB._by_id["S-TRENDING_SUPERTREND"].positions)
+check("filled signal leaves the retry queue", not SB._retry.get("MIDCPNIFTY"))
+SB._retry["MIDCPNIFTY"] = [("BREAKOUT_SUPERTREND", "CE", t_st - 200)]  # past its 90 s window
+SB.on_tick(st_y, hold, stale, t_st + 2)
+check("expired retry: skipped with reason, no fill",
+      not SB._retry.get("MIDCPNIFTY") and "MIDCPNIFTY" not in SB._by_id["S-BREAKOUT_SUPERTREND"].positions
+      and any(r["reason"] == "no fresh bid/ask after the signal candle close" and r["book"] == "S-BREAKOUT_SUPERTREND"
+              for r in SB.signals()))
 check("flip in another regime -> neither book",
       not any("FINNIFTY" in SB._by_id[k].positions for k in ("S-TRENDING_SUPERTREND", "S-BREAKOUT_SUPERTREND")))
 st_t = NS(instrument="BANKNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
