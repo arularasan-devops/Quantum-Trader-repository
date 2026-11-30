@@ -35,6 +35,7 @@ ST_REGIME_BOOKS = {"TRENDING": "TRENDING_SUPERTREND", "BREAKOUT_MODE": "BREAKOUT
 STRATEGIES = DECISION_STRATEGIES + ["GAPUP", "BASE_BREAKOUT", "IGNITION_CLOSE",
                                     "TRENDING_SUPERTREND", "BREAKOUT_SUPERTREND"]
 PREFIX = "S-"
+RETRY_SEC = 90   # how long after a signal close a stale bid/ask is retried
 
 _SB_DDL = [
     """CREATE TABLE IF NOT EXISTS jr_book_signals (
@@ -82,6 +83,7 @@ class StrategyBooks(PaperBooks):
             self.db.execute(ddl)
         self._ign_bar: dict[str, int] = {}
         self._last_cs: dict[str, list] = {}
+        self._retry: dict[str, tuple] = {}
         cap = float(settings.strategy_books_capital)
         self.books = [Book(book_id(s), cap, "RISK") for s in STRATEGIES]
         self._by_id = {b.id: b for b in self.books}
@@ -244,8 +246,14 @@ class StrategyBooks(PaperBooks):
         inst = st.instrument
         bar = int(now // 60) * 60 - 60          # start of the bar that just closed
         if self._ign_bar.get(inst) == bar:
+            rb, pend = self._retry.get(inst, (None, []))
+            if rb == bar and pend and now <= bar + 60 + RETRY_SEC:  # stale book at the close: retry
+                self._retry[inst] = (bar, [x for x in pend
+                                           if self._bar_buy(st, d, quotes, x[0], x[1], now, bar + 60,
+                                                            quiet=True) == "stale"])
             return
         self._ign_bar[inst] = bar
+        self._retry[inst] = (bar, [])
         try:
             cs = st.provider.futures_candles_live(300) or []
         except Exception:
@@ -261,18 +269,20 @@ class StrategyBooks(PaperBooks):
                           for k in ("open", "high", "low", "close", "volume"))
         sig = stx.ignition(o, h, lo, c, v, body_factor=settings.ignition_body_factor,
                            volume_factor=settings.ignition_volume_factor)
+        todo = []
         if sig in ("IGNITION_UP", "IGNITION_DOWN"):
-            self._bar_buy(st, d, quotes, "IGNITION_CLOSE", "CE" if sig == "IGNITION_UP" else "PE", now,
-                          bar + 60)
+            todo.append(("IGNITION_CLOSE", "CE" if sig == "IGNITION_UP" else "PE"))
         split = ST_REGIME_BOOKS.get(str(getattr(st, "_last_market_status", "") or "").upper())
         if split:
             flip = ind.supertrend_flip(h, lo, c, settings.supertrend_period,
                                        settings.supertrend_multiplier, settings.supertrend_confirm_bars)
             if flip in ("FLIP_UP", "FLIP_DOWN"):
-                self._bar_buy(st, d, quotes, split, "CE" if flip == "FLIP_UP" else "PE", now, bar + 60)
+                todo.append((split, "CE" if flip == "FLIP_UP" else "PE"))
+        self._retry[inst] = (bar, [x for x in todo
+                                   if self._bar_buy(st, d, quotes, x[0], x[1], now, bar + 60) == "stale"])
 
     def _bar_buy(self, st, d, quotes: dict, strategy: str, want: str, now: float,
-                 t_close: float | None = None) -> None:
+                 t_close: float | None = None, quiet: bool = False) -> str | None:
         inst = st.instrument
         b = self._by_id[book_id(strategy)]
         rec = quotes.get(getattr(d, "recommended_option", None) or "")
@@ -281,9 +291,12 @@ class StrategyBooks(PaperBooks):
             return
         bts = getattr(q, "book_ts", None)
         if t_close is not None and bts is not None and float(bts) < t_close:
-            self._skip(inst, f"{b.id}: bid/ask older than the signal candle close")
-            return self._journal(b, st, inst, q, strategy, "SKIPPED",
-                                 "bid/ask older than the signal candle close", now)
+            if now > t_close + RETRY_SEC:
+                self._skip(inst, f"{b.id}: no fresh bid/ask after the signal candle close")
+                self._journal(b, st, inst, q, strategy, "SKIPPED",
+                              "no fresh bid/ask after the signal candle close", now)
+                return None
+            return "stale"   # retried on the next ticks until a post-close book arrives
         entry = float(q.ask or q.premium or 0)
         spec = get_spec(inst)
         atr, note = option_atr(st, q.symbol, self._last_cs.get(inst))

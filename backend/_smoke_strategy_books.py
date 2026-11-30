@@ -147,8 +147,12 @@ for x in stale:
     x.book_ts = bar_st + 30  # quoted before the signal bar closed
 SB.on_tick(st_y, hold, stale, t_st)
 check("stale bid/ask (before the bar close) is not used as a fill",
-      "MIDCPNIFTY" not in SB._by_id["S-TRENDING_SUPERTREND"].positions
-      and any(r["reason"] == "bid/ask older than the signal candle close" for r in SB.signals()))
+      "MIDCPNIFTY" not in SB._by_id["S-TRENDING_SUPERTREND"].positions)
+for x in stale:
+    x.book_ts = bar_st + 61  # a fresh post-close book arrives on the next tick
+SB.on_tick(st_y, hold, stale, t_st + 1)
+check("the same signal fills once a post-close bid/ask arrives",
+      "MIDCPNIFTY" in SB._by_id["S-TRENDING_SUPERTREND"].positions)
 check("flip in another regime -> neither book",
       not any("FINNIFTY" in SB._by_id[k].positions for k in ("S-TRENDING_SUPERTREND", "S-BREAKOUT_SUPERTREND")))
 st_t = NS(instrument="BANKNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,

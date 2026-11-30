@@ -34,7 +34,7 @@ from app.analysis import indicators as ind
 from app.config import settings
 from app.engine.decision import vol_levels
 from app.engine.paper_books import Book, PaperBooks
-from app.engine.strategy_books import _SB_DDL, StrategyBooks, option_atr
+from app.engine.strategy_books import _SB_DDL, RETRY_SEC, StrategyBooks, option_atr
 from app.journal.store import session_date
 from app.market.instruments import get_spec
 
@@ -142,6 +142,7 @@ class SyedBooks(StrategyBooks):
         self._last_cs: dict[str, list] = {}
         self._bar3: dict[str, int] = {}
         self._done: set[tuple] = set()
+        self._noted: set[tuple] = set()
         self._load()
         for b in self.books:
             self._refresh_realized(b)
@@ -197,6 +198,7 @@ class SyedBooks(StrategyBooks):
         if not b3 or b3[-1][0] != k:
             return
         self._bar3[inst] = k
+        retry = False
         day = session_date(now)
         today = [c for c in cs if session_date(float(c.time)) == day]
         if today:
@@ -225,18 +227,27 @@ class SyedBooks(StrategyBooks):
                 continue
             bts = getattr(q, "book_ts", None)
             if bts is not None and float(bts) < k + TF:
-                self._journal(b, st, inst, q, setup, "SKIPPED", "bid/ask older than the signal candle close", now)
+                if now <= k + TF + RETRY_SEC:
+                    retry = True   # re-evaluate this bar on the next ticks for a post-close book
+                elif (key, k) not in self._noted:
+                    self._noted.add((key, k))
+                    self._journal(b, st, inst, q, setup, "SKIPPED",
+                                  "no fresh bid/ask after the signal candle close", now)
                 continue
             entry = float(q.ask or q.premium or 0)
             atr, note = option_atr(st, q.symbol, cs)
             lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
             if not lv:
-                self._journal(b, st, inst, q, setup, "SKIPPED", "no option ATR for levels", now)
+                if (key, k) not in self._noted:
+                    self._noted.add((key, k))
+                    self._journal(b, st, inst, q, setup, "SKIPPED", "no option ATR for levels", now)
                 continue
             self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
                             round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now, note)
             if self._traded(b, inst, setup, d0):
                 self._done.add(key)  # only a real paper buy uses the day's slot
+        if retry:
+            self._bar3.pop(inst, None)
 
     def _traded(self, b, inst: str, setup: str, d0: float) -> bool:
         return bool(self.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE book = ? AND "
