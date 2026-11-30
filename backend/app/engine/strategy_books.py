@@ -30,7 +30,7 @@ _log = logging.getLogger(__name__)
 
 DECISION_STRATEGIES = ["PULLBACK", "BREAKOUT_RETEST", "MOMENTUM", "IGNITION", "REVERSAL",
                        "SUPERTREND", "PATTERN"]
-# SUPERTREND entries split by the engine's market regime at the signal.
+# Paper-only SuperTrend-flip books, by the engine's market regime at the flip.
 ST_REGIME_BOOKS = {"TRENDING": "TRENDING_SUPERTREND", "BREAKOUT_MODE": "BREAKOUT_SUPERTREND"}
 STRATEGIES = DECISION_STRATEGIES + ["GAPUP", "BASE_BREAKOUT", "IGNITION_CLOSE",
                                     "TRENDING_SUPERTREND", "BREAKOUT_SUPERTREND"]
@@ -211,19 +211,17 @@ class StrategyBooks(PaperBooks):
             b.last_key[inst] = key
             self._open_long(b, st, inst, q, float(d.stop_loss), d.target1, d.target2,
                             d.target3, s, d.confidence, now)
-        regime = str(getattr(st, "_last_market_status", "") or "").upper()
-        split = ST_REGIME_BOOKS.get(regime)
-        if "SUPERTREND" in trigs and split:
-            b = self._by_id[book_id(split)]
-            if b.last_key.get(inst) != key:
-                b.last_key[inst] = key
-                self._open_long(b, st, inst, q, float(d.stop_loss), d.target1, d.target2,
-                                d.target3, split, d.confidence, now)
 
     def _ignition_close_entry(self, st, d, quotes: dict, now: float) -> None:
-        """IGNITION_CLOSE: the backend's ignition() on the just-closed 1-min bar (same body and
-        volume factors as the engine), bought at the next ask without waiting for the other
-        entry gates. Stop/targets: vol_levels() on the option's own 1-min ATR."""
+        """Paper-only per-bar books, independent of the LIVE entry flags, on the 1-min
+        futures bar that just closed:
+
+        * IGNITION_CLOSE: the backend's ignition() (engine body/volume factors).
+        * TRENDING_SUPERTREND / BREAKOUT_SUPERTREND: the backend's supertrend_flip()
+          (engine period/multiplier/confirm bars) while the engine's market regime is
+          TRENDING / BREAKOUT_MODE.
+
+        Bought at the next ask; stop/targets from vol_levels() on the option's own ATR."""
         inst = st.instrument
         bar = int(now // 60) * 60 - 60          # start of the bar that just closed
         if self._ign_bar.get(inst) == bar:
@@ -234,22 +232,29 @@ class StrategyBooks(PaperBooks):
         except Exception:
             return
         cs = [c for c in cs if int(c.time) + 60 <= now]
-        if len(cs) < 15 or int(cs[-1].time) != bar:
+        if len(cs) < 15 or int(cs[-1].time) != bar or not st._feed_ready():
             return
         import numpy as np
+
+        from app.analysis import indicators as ind
         o, h, lo, c, v = (np.array([getattr(x, k) for x in cs], dtype=float)
                           for k in ("open", "high", "low", "close", "volume"))
         sig = stx.ignition(o, h, lo, c, v, body_factor=settings.ignition_body_factor,
                            volume_factor=settings.ignition_volume_factor)
-        if sig not in ("IGNITION_UP", "IGNITION_DOWN") or not st._feed_ready():
-            return
-        want = "CE" if sig == "IGNITION_UP" else "PE"
-        b = self._by_id[book_id("IGNITION_CLOSE")]
+        if sig in ("IGNITION_UP", "IGNITION_DOWN"):
+            self._bar_buy(st, d, quotes, "IGNITION_CLOSE", "CE" if sig == "IGNITION_UP" else "PE", now)
+        split = ST_REGIME_BOOKS.get(str(getattr(st, "_last_market_status", "") or "").upper())
+        if split:
+            flip = ind.supertrend_flip(h, lo, c, settings.supertrend_period,
+                                       settings.supertrend_multiplier, settings.supertrend_confirm_bars)
+            if flip in ("FLIP_UP", "FLIP_DOWN"):
+                self._bar_buy(st, d, quotes, split, "CE" if flip == "FLIP_UP" else "PE", now)
+
+    def _bar_buy(self, st, d, quotes: dict, strategy: str, want: str, now: float) -> None:
+        inst = st.instrument
+        b = self._by_id[book_id(strategy)]
         rec = quotes.get(getattr(d, "recommended_option", None) or "")
-        if rec is not None and rec.option_type.value == want:
-            q = rec
-        else:
-            q = self._atm(quotes, want)
+        q = rec if rec is not None and rec.option_type.value == want else self._atm(quotes, want)
         if q is None:
             return
         entry = float(q.ask or q.premium or 0)
@@ -258,9 +263,9 @@ class StrategyBooks(PaperBooks):
         lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
         if not lv:
             self._skip(inst, f"{b.id}: no option ATR for levels")
-            return self._journal(b, st, inst, q, "IGNITION_CLOSE", "SKIPPED", "no option ATR for levels", now)
+            return self._journal(b, st, inst, q, strategy, "SKIPPED", "no option ATR for levels", now)
         self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
-                        round(entry + lv[2], 2), round(entry + lv[3], 2), "IGNITION_CLOSE", None, now)
+                        round(entry + lv[2], 2), round(entry + lv[3], 2), strategy, None, now)
 
     @staticmethod
     def _atm(quotes: dict, want: str):

@@ -108,27 +108,46 @@ SB_r.on_tick(st_s, NS(**{**dec.__dict__, "signal": Signal.HOLD}), chain, now + 6
 check("no second GAPUP entry after a restart",
       SB_r.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='S-GAPUP'")["n"] == 1)
 
-# SUPERTREND split by regime
+# SuperTrend flip books: paper-only flip detection, split by the engine regime
+from app.analysis import indicators as ind  # noqa: E402
+from app.models import Candle  # noqa: E402
 for b in SB.books:
     b.positions.clear()
+gapup.in_window = lambda ex, now: False
+settings.supertrend_entry_enabled = False  # LIVE flag off: the paper books must not depend on it
+t_st = (int(time.time()) // 60) * 60 + 7
+bar_st = t_st - 7 - 60
+fl = []
+for i in range(40):  # steady fall, then one strong up close on the just-closed bar
+    p0 = 200.0 - 0.6 * i
+    fl.append(Candle(time=bar_st - 60 * (40 - i), open=p0, high=p0 + 0.2, low=p0 - 0.7, close=p0 - 0.6, volume=1000.0))
+fl.append(Candle(time=bar_st, open=176.0, high=186.5, low=175.9, close=186.0, volume=1000.0))
+fl.append(Candle(time=bar_st + 60, open=186.0, high=186.2, low=185.8, close=186.1, volume=10.0))  # forming
+done = [x for x in fl if x.time + 60 <= t_st]
+import numpy as np  # noqa: E402
+flip = ind.supertrend_flip(np.array([x.high for x in done]), np.array([x.low for x in done]),
+                           np.array([x.close for x in done]), settings.supertrend_period,
+                           settings.supertrend_multiplier, settings.supertrend_confirm_bars)
+check("test fixture is a SuperTrend FLIP_UP", flip == "FLIP_UP", flip)
+hold = NS(**{**dec.__dict__, "signal": Signal.HOLD, "recommended_option": None})
+for inst_, regime_, ch in (("BANKNIFTY", "TRENDING", "B"), ("CRUDEOIL", "BREAKOUT_MODE", "C"), ("FINNIFTY", "RANGING", "F")):
+    st_x = NS(instrument=inst_, _last_market_status=regime_, _feed_ready=lambda: True,
+              provider=NS(day_ohlc=lambda: {}, futures_candles_live=lambda n: fl), _option_atr=lambda s: 4.0)
+    SB.on_tick(st_x, hold, [q(ch + "_CE", 120.0, "CE", 1.0), q(ch + "_PE", 119.0, "PE", 1.0)], t_st)
+check("flip in TRENDING -> TRENDING_SUPERTREND book (LIVE flag off)",
+      SB._by_id["S-TRENDING_SUPERTREND"].positions.get("BANKNIFTY") is not None
+      and SB._by_id["S-TRENDING_SUPERTREND"].positions["BANKNIFTY"].option == "B_CE")
+check("flip in BREAKOUT_MODE -> BREAKOUT_SUPERTREND book",
+      "CRUDEOIL" in SB._by_id["S-BREAKOUT_SUPERTREND"].positions
+      and "CRUDEOIL" not in SB._by_id["S-TRENDING_SUPERTREND"].positions)
+check("flip in another regime -> neither book",
+      not any("FINNIFTY" in SB._by_id[k].positions for k in ("S-TRENDING_SUPERTREND", "S-BREAKOUT_SUPERTREND")))
 st_t = NS(instrument="BANKNIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
           provider=NS(day_ohlc=lambda: {}))
 dst = NS(**{**dec.__dict__, "recommended_option": "B_CE", "entry_trigger": "SUPERTREND",
             "entry_triggers": ["SUPERTREND"]})
-gapup.in_window = lambda ex, now: False
-SB.on_tick(st_t, dst, [q("B_CE", 120.0)], now + 10)
-held = {b.id for b in SB.books if b.positions}
-check("SUPERTREND in TRENDING -> SUPERTREND + TRENDING_SUPERTREND books",
-      held == {"S-SUPERTREND", "S-TRENDING_SUPERTREND"}, held)
-st_b = NS(instrument="CRUDEOIL", _last_market_status="BREAKOUT_MODE", _feed_ready=lambda: True,
-          provider=NS(day_ohlc=lambda: {}))
-SB.on_tick(st_b, NS(**{**dst.__dict__, "recommended_option": "C_CE"}), [q("C_CE", 120.0)], now + 11)
-check("SUPERTREND in BREAKOUT_MODE -> BREAKOUT_SUPERTREND book",
-      "CRUDEOIL" in SB._by_id["S-BREAKOUT_SUPERTREND"].positions
-      and "CRUDEOIL" not in SB._by_id["S-TRENDING_SUPERTREND"].positions)
 
 # IGNITION_CLOSE: ignition on the just-closed 1-min bar, bought at the ask, vol_levels stops
-from app.models import Candle  # noqa: E402
 t_now = (int(time.time()) // 60) * 60 + 5
 bar = t_now - 5 - 60
 cs = [Candle(time=bar - 60 * (20 - i), open=100.0, high=100.3, low=99.8, close=100.1, volume=1000.0)
@@ -156,7 +175,8 @@ check("IGNITION_CLOSE once per bar",
 sg = SB.signals()
 check("signal journal has TAKEN rows with setup", any(r["action"] == "TAKEN" and r["book"] == "S-IGNITION_CLOSE"
                                                       for r in sg), sg[:3])
-SB.on_tick(st_t, NS(**{**dst.__dict__, "recommended_option": "B_CE2"}), [q("B_CE2", 120.0)], now + 12)
+SB.on_tick(st_t, dst, [q("B_CE", 120.0)], now + 12)          # S-SUPERTREND buys BANKNIFTY
+SB.on_tick(st_t, NS(**{**dst.__dict__, "recommended_option": "B_CE2"}), [q("B_CE2", 120.0)], now + 13)
 check("signal journal records SKIPPED with reason",
       any(r["action"] == "SKIPPED" and r["reason"] == "already holding this instrument" for r in SB.signals()))
 dl = {r["book"]: r for r in SB.daily()}
