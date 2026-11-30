@@ -180,6 +180,15 @@ SB.on_tick(st_i, NS(**{**dec.__dict__, "signal": Signal.HOLD}), ich, t_now + 1)
 check("IGNITION_CLOSE once per bar",
       SB.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='S-IGNITION_CLOSE'")["n"] == 1)
 
+# estimated ATR uses this session's bars only (an overnight gap is not one minute's range)
+from app.engine.strategy_books import option_atr  # noqa: E402
+d1 = int(time.mktime(time.strptime("2026-11-27 15:00", "%Y-%m-%d %H:%M"))) - time.timezone - 19800 + 19800
+y = [Candle(time=d1 - 7200 + 60 * i, open=100, high=100.5, low=99.5, close=100, volume=1) for i in range(20)]
+t9 = d1 + 3 * 86400 - 6 * 3600  # next session morning
+tday = [Candle(time=t9 + 60 * i, open=150, high=150.5, low=149.5, close=150, volume=1) for i in range(20)]
+a_est, note_est = option_atr(NS(), "X", y + tday)
+check("ATR estimate ignores the overnight gap", a_est == 0.5 and "ATR est" in note_est, (a_est, note_est))
+
 # journal + daily report in the DB
 sg = SB.signals()
 check("signal journal has TAKEN rows with setup", any(r["action"] == "TAKEN" and r["book"] == "S-IGNITION_CLOSE"

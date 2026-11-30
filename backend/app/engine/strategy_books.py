@@ -58,6 +58,9 @@ def option_atr(st, symbol: str, cs) -> tuple[float | None, str]:
     if atr:
         return float(atr), ""
     cs = [c for c in (cs or []) if c.high and c.low and c.close]
+    if cs:  # this session only: the overnight gap is not one minute of movement
+        day = session_date(float(cs[-1].time))
+        cs = [c for c in cs if session_date(float(c.time)) == day]
     if len(cs) < 15:
         return None, ""
     tr = [max(cs[i].high - cs[i].low, abs(cs[i].high - cs[i - 1].close), abs(cs[i].low - cs[i - 1].close))
