@@ -546,11 +546,11 @@ export default function Page() {
         </>
       ) : view === "books" ? (
         /* Six parallel PAPER books (5L/10L/15L x FULL/RISK) on the same signals. */
-        <>
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           <StrategyBooksBoard />
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
           <PaperBooksBoard />
-        </>
+        </div>
       ) : view === "reports" ? (
         /* Every BUY signal persisted in journal v2, executed or skipped, with reason. */
         <ReportsBoard />
