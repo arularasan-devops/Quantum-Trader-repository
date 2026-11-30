@@ -115,7 +115,7 @@ class StrategyBooks(PaperBooks):
             "INSERT INTO jr_book_signals (id, ts, ts_iso, day, book, instrument, option_symbol, setup, "
             "regime, confidence, bid, ask, stop, target1, action, reason) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
-            (stable_id("sbsig", b.id, inst, sym, setup, int(now)), now, iso(now), session_date(now),
+            (stable_id("sbsig", b.id, inst, sym, setup, action, int(now)), now, iso(now), session_date(now),
              b.id, inst, sym, setup, str(getattr(st, "_last_market_status", "") or ""), confidence,
              float(getattr(q, "bid", 0) or 0) or None, float(getattr(q, "ask", 0) or 0) or None,
              stop, t1, action, reason))
