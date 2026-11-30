@@ -51,6 +51,21 @@ _SB_DDL = [
 ]
 
 
+def option_atr(st, symbol: str, cs) -> tuple[float | None, str]:
+    """The option's own 1-min ATR; without option candles, an estimate of half the
+    underlying's 14-bar 1-min ATR (ATM delta ~0.5), labelled so it is never hidden."""
+    atr = st._option_atr(symbol) if hasattr(st, "_option_atr") else None
+    if atr:
+        return float(atr), ""
+    cs = [c for c in (cs or []) if c.high and c.low and c.close]
+    if len(cs) < 15:
+        return None, ""
+    tr = [max(cs[i].high - cs[i].low, abs(cs[i].high - cs[i - 1].close), abs(cs[i].low - cs[i - 1].close))
+          for i in range(len(cs) - 14, len(cs))]
+    est = 0.5 * sum(tr) / 14
+    return (round(est, 4), " · ATR est 0.5x underlying") if est > 0 else (None, "")
+
+
 def book_id(strategy: str) -> str:
     return PREFIX + strategy
 
@@ -63,6 +78,7 @@ class StrategyBooks(PaperBooks):
         for ddl in _SB_DDL:
             self.db.execute(ddl)
         self._ign_bar: dict[str, int] = {}
+        self._last_cs: dict[str, list] = {}
         cap = float(settings.strategy_books_capital)
         self.books = [Book(book_id(s), cap, "RISK") for s in STRATEGIES]
         self._by_id = {b.id: b for b in self.books}
@@ -155,7 +171,7 @@ class StrategyBooks(PaperBooks):
 
     # -------------------------------------------------------------- entries
     def _open_long(self, b: Book, st, inst: str, q, stop: float, t1, t2, t3, setup: str,
-                   confidence: float | None, now: float) -> None:
+                   confidence: float | None, now: float, note: str = "") -> None:
         def skip(why: str) -> None:
             self._skip(inst, f"{b.id}: {why}")
             self._journal(b, st, inst, q, setup, "SKIPPED", why, now, stop, t1, confidence)
@@ -180,8 +196,8 @@ class StrategyBooks(PaperBooks):
         class _D:  # what _open() records for setup / confidence
             entry_trigger = setup
         _D.confidence = confidence
-        self._open(b, st, _D, p, real, risk, f"{setup} · ask {ask:g} bid {bid:g}", now)
-        self._journal(b, st, inst, q, setup, "TAKEN", f"{lots} lot(s) @ ask {entry:g}", now,
+        self._open(b, st, _D, p, real, risk, f"{setup} · ask {ask:g} bid {bid:g}{note}", now)
+        self._journal(b, st, inst, q, setup, "TAKEN", f"{lots} lot(s) @ ask {entry:g}{note}", now,
                       float(stop), t1, confidence)
 
     def _entries(self, st, d, quotes: dict, now: float) -> None:
@@ -232,6 +248,7 @@ class StrategyBooks(PaperBooks):
         except Exception:
             return
         cs = [c for c in cs if int(c.time) + 60 <= now]
+        self._last_cs[inst] = cs
         if len(cs) < 15 or int(cs[-1].time) != bar or not st._feed_ready():
             return
         import numpy as np
@@ -266,13 +283,13 @@ class StrategyBooks(PaperBooks):
                                  "bid/ask older than the signal candle close", now)
         entry = float(q.ask or q.premium or 0)
         spec = get_spec(inst)
-        atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None
+        atr, note = option_atr(st, q.symbol, self._last_cs.get(inst))
         lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
         if not lv:
             self._skip(inst, f"{b.id}: no option ATR for levels")
             return self._journal(b, st, inst, q, strategy, "SKIPPED", "no option ATR for levels", now)
         self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
-                        round(entry + lv[2], 2), round(entry + lv[3], 2), strategy, None, now)
+                        round(entry + lv[2], 2), round(entry + lv[3], 2), strategy, None, now, note)
 
     @staticmethod
     def _atm(quotes: dict, want: str):

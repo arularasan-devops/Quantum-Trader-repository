@@ -34,7 +34,7 @@ from app.analysis import indicators as ind
 from app.config import settings
 from app.engine.decision import vol_levels
 from app.engine.paper_books import Book, PaperBooks
-from app.engine.strategy_books import _SB_DDL, StrategyBooks
+from app.engine.strategy_books import _SB_DDL, StrategyBooks, option_atr
 from app.journal.store import session_date
 from app.market.instruments import get_spec
 
@@ -139,6 +139,7 @@ class SyedBooks(StrategyBooks):
         self.realized: dict[str, float] = {}
         self._gap_done: set = set()
         self._ign_bar: dict[str, int] = {}
+        self._last_cs: dict[str, list] = {}
         self._bar3: dict[str, int] = {}
         self._done: set[tuple] = set()
         self._load()
@@ -227,13 +228,13 @@ class SyedBooks(StrategyBooks):
                 self._journal(b, st, inst, q, setup, "SKIPPED", "bid/ask older than the signal candle close", now)
                 continue
             entry = float(q.ask or q.premium or 0)
-            atr = st._option_atr(q.symbol) if hasattr(st, "_option_atr") else None
+            atr, note = option_atr(st, q.symbol, cs)
             lv = vol_levels(entry, atr, spec.exchange, int(spec.lot_size or 0)) if entry > 0 and atr else None
             if not lv:
                 self._journal(b, st, inst, q, setup, "SKIPPED", "no option ATR for levels", now)
                 continue
             self._open_long(b, st, inst, q, round(entry - lv[0], 2), round(entry + lv[1], 2),
-                            round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now)
+                            round(entry + lv[2], 2), round(entry + lv[3], 2), setup, None, now, note)
             if self._traded(b, inst, setup, d0):
                 self._done.add(key)  # only a real paper buy uses the day's slot
 

@@ -78,9 +78,13 @@ hold0 = NS(signal=Signal.HOLD, recommended_option=None, entry_trigger=None, entr
            confidence=0.0, stop_loss=None, target1=None, target2=None, target3=None, option_type=None)
 st0 = NS(**{**st.__dict__, "_option_atr": lambda s: None})
 SY.on_tick(st0, hold0, chain, now)
-check("no ATR: skipped, journaled, no trade", not SY._by_id["Y-PDH_PDL"].positions
-      and any(r["reason"] == "no option ATR for levels" for r in SY.signals()))
-SY._bar3.clear()  # same bar re-evaluated once ATR is available
+p0 = SY._by_id["Y-PDH_PDL"].positions.get("NIFTY")
+check("no option candles: estimated ATR (0.5x underlying), labelled in the journal",
+      p0 is not None and any("ATR est" in (r["reason"] or "") for r in SY.signals()), SY.signals()[:2])
+SY._by_id["Y-PDH_PDL"].positions.clear()
+SY.db.execute("DELETE FROM jr_book_trades WHERE book = 'Y-PDH_PDL'")
+SY._done.clear()
+SY._bar3.clear()  # same bar re-evaluated with the option's own ATR
 hold = NS(signal=Signal.HOLD, recommended_option=None, entry_trigger=None, entry_triggers=[],
           confidence=0.0, stop_loss=None, target1=None, target2=None, target3=None, option_type=None)
 SY.on_tick(st, hold, chain, now)
