@@ -117,6 +117,14 @@ check("expired retry is journaled as skipped, not filled", not SY._retry.get("NI
       and SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-GAP_ORB'")["n"] == n_g
       and any(r["book"] == "Y-GAP_ORB" and r["reason"] == "no fresh bid/ask after the signal candle close"
               for r in SY.signals()))
+n_p = SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-DONCHIAN_REV'")["n"]
+SY._retry["NIFTY"] = [("DONCHIAN_REV", "CE", now + 20, 0.0)]  # still inside its window
+sy.SyedBooks._past_cutoff = staticmethod(lambda i, n: True)
+SY.on_tick(st, hold, sc, now + 32)
+sy.SyedBooks._past_cutoff = staticmethod(lambda i, n: False)
+check("queued signal past the entry cutoff: skipped, no buy", not SY._retry.get("NIFTY")
+      and SY.db.query_one("SELECT COUNT(*) n FROM jr_book_trades WHERE book='Y-DONCHIAN_REV'")["n"] == n_p
+      and any(r["reason"] == "past the entry cutoff" for r in SY.signals()))
 st_c = NS(**{**st.__dict__, "instrument": "CRUDEOIL"})
 sy._books = SY
 sy.on_tick(st_c, hold, chain, now + 2)

@@ -208,6 +208,7 @@ class StrategyBooks(PaperBooks):
     def _entries(self, st, d, quotes: dict, now: float) -> None:
         inst = st.instrument
         if self._past_cutoff(inst, now):
+            self._retry_pending(st, d, quotes, now)  # past cutoff: queued signals are closed out today
             return
         self._gapup_entry(st, quotes, now)
         self._ignition_close_entry(st, d, quotes, now)
@@ -282,12 +283,13 @@ class StrategyBooks(PaperBooks):
         tick (feed ready) until a post-close bid/ask arrives or RETRY_SEC has passed."""
         inst = st.instrument
         keep = []
+        late = self._past_cutoff(inst, now)
         for strat, want, t_close in self._retry.get(inst, []):
-            if now > t_close + RETRY_SEC:
+            if late or now > t_close + RETRY_SEC:
                 b = self._by_id[book_id(strat)]
-                self._skip(inst, f"{b.id}: no fresh bid/ask after the signal candle close")
-                self._journal(b, st, inst, None, strat, "SKIPPED",
-                              "no fresh bid/ask after the signal candle close", now)
+                why = "past the entry cutoff" if late else "no fresh bid/ask after the signal candle close"
+                self._skip(inst, f"{b.id}: {why}")
+                self._journal(b, st, inst, None, strat, "SKIPPED", why, min(now, t_close + RETRY_SEC))
             elif not st._feed_ready() or self._bar_buy(st, d, quotes, strat, want, now, t_close) == "stale":
                 keep.append((strat, want, t_close))
         self._retry[inst] = keep

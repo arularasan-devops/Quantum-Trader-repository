@@ -222,11 +222,13 @@ class SyedBooks(StrategyBooks):
         """Only the signals whose book was stale at their close; until RETRY_SEC has passed."""
         inst = st.instrument
         keep = []
+        late = self._past_cutoff(inst, now)
         for item in self._retry.get(inst, []):
             s, want, t_close, _d0 = item
-            if now > t_close + RETRY_SEC:
-                self._journal(self._by_id[book_id(s)], st, inst, None, f"{s} {want}", "SKIPPED",
-                              "no fresh bid/ask after the signal candle close", now)
+            if late or now > t_close + RETRY_SEC:
+                why = "past the entry cutoff" if late else "no fresh bid/ask after the signal candle close"
+                self._journal(self._by_id[book_id(s)], st, inst, None, f"{s} {want}", "SKIPPED", why,
+                              min(now, t_close + RETRY_SEC))
             elif not st._feed_ready() or self._try_syed(st, quotes, inst, item, now) == "stale":
                 keep.append(item)
         self._retry[inst] = keep
