@@ -26,11 +26,13 @@ import csv
 import json
 import logging
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
 import numpy as np
 
+from app.analysis import option_costs
 from app.config import settings
 from app.engine import lab_rules as R
 from app.engine.paper_books import _POS_COLS, Book, PaperBooks, Pos, _hhmm, manage
@@ -55,7 +57,25 @@ POLICY = {
     "squareoff_ist": {"NSE": "15:15", "BSE": "15:15", "MCX": "23:15"},
     "trail": "paper_books.manage (existing Paper Books staged trail)",
     "day_profit_lock": False,
+    "risk_includes_round_trip_charges": True,
+    "option_atr_bars": "1-min OHLC of the option's live premium, only from quotes <= 5 s old",
+    "option_atr_max_span_min": 30,
+    "partial_exits": False,
 }
+# Policy details chosen by Devin (C); the Lab trades nothing until each is approved via
+# QT_LAB_APPROVED_PARAMS, exactly like the strategy-level items in lab_rules.PROVENANCE.
+POLICY_PROVENANCE = [
+    ("opt_atr_bars", "option ATR(14) from 1-min OHLC of observed live premiums (quotes <= 5 s old), "
+     "persisted in lab_premium_bars and reused after a restart for the same contract only", "C"),
+    ("opt_atr_span", "the last 15 premium bars must lie within 30 minutes of the same session and the "
+     "latest bar must be the previous minute; missing minutes are not filled", "C"),
+    ("once_open_position", "one open position per book; a new signal meanwhile is SKIPPED", "C"),
+]
+
+
+def pending_policy() -> list[str]:
+    ok = R.approved_params()
+    return [n for n, _v, src in POLICY_PROVENANCE if src == "C" and n not in ok]
 _SQ = {k: _hhmm(v) for k, v in POLICY["squareoff_ist"].items()}
 
 LAB_DDL = [
@@ -75,11 +95,25 @@ LAB_DDL = [
         oi DOUBLE PRECISION, risk_rupees DOUBLE PRECISION, equity_at_entry DOUBLE PRECISION,
         mfe DOUBLE PRECISION, mae DOUBLE PRECISION, exit_bid DOUBLE PRECISION,
         holding_sec DOUBLE PRECISION, policy TEXT)""",
+    """CREATE TABLE IF NOT EXISTS lab_premium_bars (
+        symbol TEXT NOT NULL, minute BIGINT NOT NULL, day TEXT, open DOUBLE PRECISION,
+        high DOUBLE PRECISION, low DOUBLE PRECISION, close DOUBLE PRECISION, ticks INTEGER,
+        PRIMARY KEY (symbol, minute))""",
     """CREATE TABLE IF NOT EXISTS lab_day_levels (
         instrument TEXT NOT NULL, day TEXT NOT NULL, open DOUBLE PRECISION, high DOUBLE PRECISION,
         low DOUBLE PRECISION, close DOUBLE PRECISION, bars INTEGER, feed_gap_min INTEGER,
         PRIMARY KEY (instrument, day))""",
 ]
+
+
+# columns added after the first release of these tables (safe, idempotent)
+_LAB_COLS = {"lab_trade_context": [("expiry", "TEXT"), ("exit_ask", "DOUBLE PRECISION"),
+                                   ("entry_slip_pts", "DOUBLE PRECISION"), ("exit_slip_pts", "DOUBLE PRECISION"),
+                                   ("charges_planned", "DOUBLE PRECISION"),
+                                   ("loss_beyond_plan", "DOUBLE PRECISION"), ("lots", "INTEGER"),
+                                   ("lot_size", "INTEGER"), ("capital_reserved", "DOUBLE PRECISION"),
+                                   ("available_before", "DOUBLE PRECISION")],
+             "lab_signal_context": [("rules_version", "TEXT")]}
 
 
 def load_catalogue(path: Path = CATALOGUE) -> list[dict]:
@@ -118,27 +152,67 @@ class PremiumBars:
         self.done: dict[str, deque] = {}
         self.keep = keep
 
-    def update(self, sym: str, prem: float, now: float) -> None:
+    def update(self, sym: str, prem: float, now: float) -> tuple | None:
+        """Adds one observed premium; returns (minute, o, h, l, c, ticks) of a bar just finished."""
         if not sym or not prem or prem <= 0:
-            return
+            return None
         m = int(now // 60)
         c = self.cur.get(sym)
         if c is None or c[0] != m:
-            if c is not None:
-                self.done.setdefault(sym, deque(maxlen=self.keep)).append(tuple(c))
-            self.cur[sym] = [m, prem, prem, prem, prem]
-        else:
-            c[2], c[3], c[4] = max(c[2], prem), min(c[3], prem), prem
+            done = None
+            if c is not None and c[0] < m:
+                done = tuple(c)
+                self._push(sym, done)
+            self.cur[sym] = [m, prem, prem, prem, prem, 1]
+            return done
+        c[2], c[3], c[4], c[5] = max(c[2], prem), min(c[3], prem), prem, c[5] + 1
+        return None
 
-    def atr(self, sym: str, n: int, now: float) -> float | None:
+    def _push(self, sym: str, bar: tuple) -> None:
+        dq = self.done.setdefault(sym, deque(maxlen=self.keep))
+        if not dq or dq[-1][0] < bar[0]:
+            dq.append(bar)
+
+    def finish(self, now: float) -> list[tuple]:
+        """Closes bars whose minute has ended even if no later quote arrived."""
+        m = int(now // 60)
+        out = []
+        for sym, c in list(self.cur.items()):
+            if c[0] < m:
+                self._push(sym, tuple(c))
+                out.append((sym, tuple(c)))
+                del self.cur[sym]
+        return out
+
+    def atr(self, sym: str, n: int, now: float, span_min: int = 30) -> float | None:
+        """ATR(n) of the contract's last n+1 observed bars: the latest must be the previous
+        minute, all within ``span_min`` minutes and one IST session; gaps are not filled."""
         bars = list(self.done.get(sym) or [])[-(n + 1):]
-        if len(bars) < n + 1 or bars[-1][0] != int(now // 60) - 1:
+        m = int(now // 60)
+        if len(bars) < n + 1 or bars[-1][0] != m - 1 or m - 1 - bars[0][0] > span_min:
             return None
-        if any(bars[i][0] - bars[i - 1][0] != 1 for i in range(1, len(bars))):
-            return None   # a minute without a quote: not a complete premium series
+        if session_date(bars[0][0] * 60) != session_date(bars[-1][0] * 60):
+            return None
         tr = [max(b[2] - b[3], abs(b[2] - a[4]), abs(b[3] - a[4])) for a, b in zip(bars, bars[1:])]
         v = sum(tr) / n
         return v if v > 0 else None
+
+
+def size_lots(entry: float, stop: float, lot: int, budget: float, available: float,
+              inst: str | None = None) -> tuple[int, float, float]:
+    """(lots, risk ₹, charges ₹): the most lots whose loss at the stop PLUS round-trip charges
+    stays within ``budget`` and whose premium plus charges fits ``available``. Never rounds up."""
+    pts = entry - stop
+    if lot <= 0 or pts <= 0 or entry <= 0:
+        return 0, 0.0, 0.0
+    lots = int(max(0.0, budget) // (pts * lot))
+    while lots > 0:
+        chg = option_costs.charges(entry, stop, lots * lot, inst).total
+        risk = pts * lots * lot + chg
+        if risk <= budget + 1e-6 and entry * lots * lot + chg <= available + 1e-6:
+            return lots, round(risk, 2), round(chg, 2)
+        lots -= 1
+    return 0, 0.0, 0.0
 
 
 def session_window(exchange: str) -> tuple[int, int]:
@@ -156,6 +230,15 @@ class LabBooks(StrategyBooks):
         PaperBooks.__init__(self, db, specs=[])
         for ddl in _SB_DDL + LAB_DDL:
             self.db.execute(ddl)
+        for tbl, cols in _LAB_COLS.items():
+            for col, typ in cols:
+                try:
+                    if self.db.is_postgres:
+                        self.db.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS {col} {typ}")
+                    else:
+                        self.db.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {typ}")
+                except Exception:  # sqlite: column already exists
+                    pass
         self.catalogue = catalogue if catalogue is not None else load_catalogue()
         self.meta = {r["book_id"]: r for r in self.catalogue if r.get("book_id")}
         cap = float(settings.lab_books_capital)
@@ -177,6 +260,10 @@ class LabBooks(StrategyBooks):
         for r in self.db.query("SELECT book, COALESCE(SUM(net_pnl), 0) AS n FROM jr_book_trades "
                                f"WHERE {self.scope_sql} AND status = 'CLOSED' GROUP BY book"):
             self.realized[r["book"]] = float(r["n"] or 0.0)
+        since = int(time.time() // 60) - 120
+        for r in self.db.query("SELECT * FROM lab_premium_bars WHERE minute >= ? ORDER BY minute", (since,)):
+            self._prem._push(r["symbol"], (int(r["minute"]), float(r["open"]), float(r["high"]),
+                                           float(r["low"]), float(r["close"]), int(r["ticks"] or 0)))
         for r in self.db.query("SELECT x.trade_id, x.mae, t.entry_price FROM lab_trade_context x "
                                "JOIN jr_book_trades t ON t.trade_id = x.trade_id "
                                "WHERE t.status = 'OPEN' AND x.mae IS NOT NULL"):
@@ -189,8 +276,22 @@ class LabBooks(StrategyBooks):
         return float(POLICY["risk_pct"])
 
     def active(self, bid: str) -> bool:
+        """Trades only with an ACTIVE PAPER row, a v1 detector, and every Devin-chosen rule
+        and policy detail it depends on approved (lab_rules.pending_params / pending_policy)."""
         r = self.meta.get(bid) or {}
-        return r.get("lab_status") == "ACTIVE PAPER" and r.get("strategy_id") in R.DETECTORS
+        sid = r.get("strategy_id")
+        return (r.get("lab_status") == "ACTIVE PAPER" and sid in R.DETECTORS
+                and not R.pending_params(sid) and not pending_policy())
+
+    def effective_status(self, bid: str) -> tuple[str, str]:
+        r = self.meta[bid]
+        sid = r["strategy_id"]
+        if r["lab_status"] != "ACTIVE PAPER":
+            return r["lab_status"], r.get("reason_or_stage") or ""
+        pend = R.pending_params(sid) + pending_policy()
+        if pend:
+            return "WAITING FOR APPROVAL", "v1 detector built; awaiting approval of " + ", ".join(pend)
+        return "ACTIVE PAPER", "v1 detector; all rule details approved"
 
     @staticmethod
     def _past_cutoff(inst: str, now: float) -> bool:
@@ -215,8 +316,7 @@ class LabBooks(StrategyBooks):
         with self._lock:
             self._roll(now)
             quotes = {q.symbol: q for q in chain or []}
-            for q in chain or []:
-                self._prem.update(q.symbol, float(q.premium or 0), now)
+            self._premium_bars(chain or [], now)
             for bid in self._inst_books[inst]:
                 b = self._by_id[bid]
                 for p in list(b.positions.values()):
@@ -229,17 +329,44 @@ class LabBooks(StrategyBooks):
                     reason = self._session_exit(p, now) or manage(p, bid_px, b.capital)
                     if reason:
                         self._close(b, p, bid_px, reason, now)
+                        ask_px = float(getattr(q, "ask", 0) or 0) or None
+                        r = self.db.query_one("SELECT net_pnl FROM jr_book_trades WHERE trade_id = ?",
+                                              (p.trade_id,)) or {}
+                        x = self.db.query_one("SELECT risk_rupees FROM lab_trade_context WHERE trade_id = ?",
+                                              (p.trade_id,)) or {}
+                        over = None
+                        if r.get("net_pnl") is not None and x.get("risk_rupees") is not None:
+                            over = round(max(0.0, -float(r["net_pnl"]) - float(x["risk_rupees"])), 2)
                         self.db.execute(
-                            "UPDATE lab_trade_context SET mfe = ?, mae = ?, exit_bid = ?, holding_sec = ? "
-                            "WHERE trade_id = ?", (round(p.peak - p.entry, 2),
-                                                   round(self._mae.pop(p.trade_id, bid_px) - p.entry, 2),
-                                                   bid_px, round(now - p.entry_ts, 1), p.trade_id))
+                            "UPDATE lab_trade_context SET mfe = ?, mae = ?, exit_bid = ?, exit_ask = ?, "
+                            "exit_slip_pts = ?, holding_sec = ?, loss_beyond_plan = ? WHERE trade_id = ?",
+                            (round(p.peak - p.entry, 2), round(self._mae.pop(p.trade_id, bid_px) - p.entry, 2),
+                             bid_px, ask_px, None if ask_px is None else round((ask_px - bid_px) / 2.0, 4),
+                             round(now - p.entry_ts, 1), over, p.trade_id))
                     elif tuple(getattr(p, c) for c in _POS_COLS) != before:
                         self.db.execute("UPDATE jr_book_trades SET stop = ?, peak = ?, floor = ?, mark = ? "
                                         "WHERE trade_id = ?", (p.stop, p.peak, p.floor, bid_px, p.trade_id))
                         self.db.execute("UPDATE lab_trade_context SET mae = ? WHERE trade_id = ?",
                                         (round(self._mae[p.trade_id] - p.entry, 2), p.trade_id))
             self._entries(st, decision, quotes, now)
+
+    def _premium_bars(self, chain, now: float) -> None:
+        """Feeds PremiumBars with fresh quotes only and persists every finished bar."""
+        sim = str(settings.data_provider).lower() == "simulated"
+        rows = []
+        for q in chain:
+            bts = getattr(q, "book_ts", None)
+            if not sim and (bts is None or now - float(bts) > POLICY["max_option_quote_age_sec"]):
+                continue   # a stale quote never enters an option bar
+            done = self._prem.update(q.symbol, float(q.premium or 0), now)
+            if done:
+                rows.append((q.symbol, done))
+        rows += self._prem.finish(now)
+        for sym, (m, o, h, lo, c, n) in rows:
+            self.db.execute(
+                "INSERT INTO lab_premium_bars (symbol, minute, day, open, high, low, close, ticks) "
+                "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (symbol, minute) DO NOTHING",
+                (sym, int(m), session_date(m * 60), o, h, lo, c, int(n)))
 
     # --------------------------------------------------------------- history
     def _prev_days(self, st, inst: str, day: str, o: int, c: int) -> list:
@@ -378,12 +505,13 @@ class LabBooks(StrategyBooks):
         self.db.execute(
             "INSERT INTO lab_signal_context (signal_id, ts, ts_iso, day, book, strategy_id, instrument, side, "
             "bar_ts, action, reason, trend, adx, vol_state, vol_trend, atr_1m, tod_bucket, engine_regime, "
-            "gap_pct, minutes_from_open, policy, features) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "gap_pct, minutes_from_open, policy, features, rules_version) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT (signal_id) DO NOTHING",
             (sig, now, iso(now), session_date(bar), bid, sid, inst, side, bar, action, why, m.get("trend"),
              m.get("adx"), m.get("vol_state"), m.get("vol_trend"), m.get("atr_1m"), m.get("tod_bucket"),
              m.get("engine_regime"), m.get("gap_pct"), m.get("minutes_from_open"), POLICY["version"],
-             json.dumps(m, default=float)))
+             json.dumps(m, default=float), R.RULES_VERSION))
         self._daily(bid, session_date(bar), now)
 
     def _try(self, st, d, quotes: dict, item, now: float) -> str | None:
@@ -443,35 +571,40 @@ class LabBooks(StrategyBooks):
         lot = int(get_spec(inst).lot_size or 0)
         eq = self.equity(b)
         budget = eq * POLICY["risk_pct"] / 100.0
-        per_lot = (ap - stop) * lot
-        if lot <= 0 or per_lot <= 0:
+        avail = self.available(b)
+        if lot <= 0 or ap - stop <= 0:
             self._final(st, item, "SKIPPED", "no lot size", now, q, stop, t1)
             return None
-        lots = int((budget + 1e-6) // per_lot)
+        lots, risk, chg = size_lots(ap, stop, lot, budget, avail, inst)
         if lots < 1:
-            self._final(st, item, "SKIPPED", f"1 lot risks ₹{per_lot:.0f} > 1% of equity ₹{budget:.0f}",
-                        now, q, stop, t1)
-            return None
-        lots = min(lots, int(max(0.0, self.available(b)) // (ap * lot)))
-        if lots < 1:
-            self._final(st, item, "SKIPPED", "1 lot exceeds the book's available cash", now, q, stop, t1)
+            r1 = (ap - stop) * lot + option_costs.charges(ap, stop, lot, inst).total
+            why = (f"1 lot risks ₹{r1:.0f} (stop + charges) > 1% of equity ₹{budget:.0f}"
+                   if r1 > budget else "1 lot exceeds the book's available cash")
+            self._final(st, item, "SKIPPED", why, now, q, stop, t1)
             return None
         p = Pos(tid, inst, q.symbol, lot, lots, ap, stop, t1, t2, t3, now, ap, mark=ap)
 
         class _D:
             entry_trigger = f"{sid} {side}"
             confidence = None
-        risk = round(per_lot * lots, 2)
+        try:
+            exp = st.provider.nearest_expiry()
+            exp = exp.isoformat() if hasattr(exp, "isoformat") else (str(exp) if exp else None)
+        except Exception:
+            exp = None
         self._open(b, st, _D, p, {"stop": stop, "t1": t1, "t2": t2, "t3": t3}, risk,
                    f"{sid} {side} · ask {ap:g} bid {bp:g} · ATR {atr:.2f} ({src}) · {POLICY['version']}", now)
         self.db.execute(
             "INSERT INTO lab_trade_context (trade_id, signal_id, book, strategy_id, instrument, side, "
             "option_symbol, strike, spot_ref, underlying_age_sec, quote_age_sec, bid, ask, spread_pct, "
-            "option_atr, atr_source, iv, delta, oi, risk_rupees, equity_at_entry, mfe, mae, policy) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (trade_id) DO NOTHING",
+            "option_atr, atr_source, iv, delta, oi, risk_rupees, equity_at_entry, mfe, mae, policy, "
+            "expiry, entry_slip_pts, charges_planned, lots, lot_size, capital_reserved, available_before) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (trade_id) DO NOTHING",
             (tid, sig, bid, sid, inst, side, q.symbol, float(q.strike), spot, ua, qa, bp, ap,
              round(spread, 2), round(atr, 4), src, getattr(q, "iv", None), getattr(q, "delta", None),
-             getattr(q, "oi", None), risk, round(eq, 2), 0.0, 0.0, POLICY["version"]))
+             getattr(q, "oi", None), risk, round(eq, 2), 0.0, 0.0, f"{POLICY['version']}/{R.RULES_VERSION}",
+             exp, round((ap - bp) / 2.0, 4), chg, lots, lot, round(ap * lots * lot, 2), round(avail, 2)))
         self._final(st, item, "TAKEN", f"{lots} lot(s) @ ask {ap:g}", now, q, stop, t1)
         return None
 
@@ -483,7 +616,7 @@ class LabBooks(StrategyBooks):
             a = None
         if a:
             return float(a), "option 1m candles"
-        a = self._prem.atr(sym, n, now)
+        a = self._prem.atr(sym, n, now, int(POLICY["option_atr_max_span_min"]))
         return (float(a), "live premium 1m bars") if a else (None, "")
 
     @staticmethod
@@ -518,89 +651,120 @@ class LabBooks(StrategyBooks):
         return out
 
     # --------------------------------------------------------------- reports
+    def _closed(self) -> list[dict]:
+        return self.db.query(
+            "SELECT t.book, t.instrument, t.net_pnl, t.costs, t.exit_ts, t.lots, t.lot_size, x.strategy_id, x.side, "
+            "x.mfe, x.mae, x.holding_sec, x.entry_slip_pts, x.exit_slip_pts, x.loss_beyond_plan, "
+            "c.trend, c.vol_state, c.vol_trend, c.tod_bucket, c.engine_regime FROM jr_book_trades t "
+            "LEFT JOIN lab_trade_context x ON x.trade_id = t.trade_id "
+            "LEFT JOIN lab_signal_context c ON c.signal_id = x.signal_id "
+            "WHERE substr(t.book, 1, 2) = 'L-' AND t.status = 'CLOSED' ORDER BY t.exit_ts")
+
+    @staticmethod
+    def metrics(rows: list[dict]) -> dict:
+        """Performance of closed trades (net of charges), in exit order."""
+        nets = [float(r["net_pnl"] or 0) for r in rows]
+        n = len(nets)
+        w = [x for x in nets if x > 0]
+        lo = [x for x in nets if x <= 0]
+        pf = round(sum(w) / -sum(lo), 2) if lo and sum(lo) < 0 else None
+        cum = peak = dd = 0.0
+        streak = worst = 0
+        for x in nets:
+            cum += x
+            peak = max(peak, cum)
+            dd = max(dd, peak - cum)
+            streak = streak + 1 if x <= 0 else 0
+            worst = max(worst, streak)
+        avg = lambda k, f=1.0: (round(sum(float(r[k]) * f for r in rows if r.get(k) is not None)  # noqa: E731
+                                      / max(1, sum(1 for r in rows if r.get(k) is not None)), 2)
+                                if any(r.get(k) is not None for r in rows) else None)
+        qty = lambda r: int(r.get("lots") or 0) * int(r.get("lot_size") or 0)  # noqa: E731
+        slip = lambda k: (round(sum(float(r[k]) * qty(r) for r in rows if r.get(k) is not None)  # noqa: E731
+                                / max(1, sum(1 for r in rows if r.get(k) is not None)), 2)
+                          if any(r.get(k) is not None for r in rows) else None)
+        net = sum(nets)
+        return {"trades": n, "wins": len(w), "losses": len(lo),
+                "win_rate": round(len(w) / n * 100, 1) if n else None,
+                "net_pnl": round(net, 2), "costs": round(sum(float(r.get("costs") or 0) for r in rows), 2),
+                "profit_factor": pf, "expectancy": round(net / n, 2) if n else None,
+                "avg_win": round(sum(w) / len(w), 2) if w else None,
+                "avg_loss": round(sum(lo) / len(lo), 2) if lo else None,
+                "max_drawdown": round(dd, 2), "max_consec_losses": worst,
+                "avg_mfe_pts": avg("mfe"), "avg_mae_pts": avg("mae"),
+                "avg_hold_min": avg("holding_sec", 1 / 60.0),
+                "avg_entry_slip_rs": slip("entry_slip_pts"), "avg_exit_slip_rs": slip("exit_slip_pts"),
+                "loss_beyond_plan_rs": round(sum(float(r.get("loss_beyond_plan") or 0) for r in rows), 2),
+                "evidence": evidence(n, net, pf)}
+
     def summary(self) -> dict:
-        stats = {r["book"]: r for r in self.db.query(
-            "SELECT book, COUNT(*) AS n, SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END) AS w, "
-            "COALESCE(SUM(net_pnl), 0) AS net, COALESCE(SUM(costs), 0) AS costs, "
-            "COALESCE(SUM(CASE WHEN net_pnl > 0 THEN net_pnl ELSE 0 END), 0) AS gw, "
-            "COALESCE(SUM(CASE WHEN net_pnl <= 0 THEN net_pnl ELSE 0 END), 0) AS gl "
-            f"FROM jr_book_trades WHERE {self.scope_sql} AND status = 'CLOSED' GROUP BY book")}
+        closed = self._closed()
+        by_book: dict[str, list] = {}
+        for r in closed:
+            by_book.setdefault(r["book"], []).append(r)
         sigs = {r["book"]: r for r in self.db.query(
             "SELECT book, COUNT(*) AS n, SUM(CASE WHEN action = 'TAKEN' THEN 1 ELSE 0 END) AS tk "
             f"FROM jr_book_signals WHERE {self.scope_sql} GROUP BY book")}
-        dd: dict[str, float] = {}
-        cum: dict[str, list] = {}
-        for r in self.db.query(f"SELECT book, net_pnl FROM jr_book_trades WHERE {self.scope_sql} "
-                               "AND status = 'CLOSED' ORDER BY exit_ts"):
-            c = cum.setdefault(r["book"], [0.0, 0.0])
-            c[0] += float(r["net_pnl"] or 0)
-            c[1] = max(c[1], c[0])
-            dd[r["book"]] = max(dd.get(r["book"], 0.0), c[1] - c[0])
         rows = []
         with self._lock:
             for b in self.books:
-                m, s, g = self.meta[b.id], stats.get(b.id) or {}, sigs.get(b.id) or {}
-                n, net = int(s.get("n") or 0), float(s.get("net") or 0)
-                gl = float(s.get("gl") or 0)
-                pf = round(float(s.get("gw") or 0) / -gl, 2) if gl < 0 else None
-                rows.append({
+                m, g = self.meta[b.id], sigs.get(b.id) or {}
+                status, reason = self.effective_status(b.id)
+                row = {
                     "book": b.id, "strategy_id": m["strategy_id"], "strategy": m["strategy"],
-                    "instrument": m["instrument"], "status": m["lab_status"],
-                    "can_trade": self.active(b.id), "reason": m.get("reason_or_stage"),
+                    "instrument": m["instrument"], "status": status, "catalogue_status": m["lab_status"],
+                    "has_detector": m["strategy_id"] in R.DETECTORS, "can_trade": self.active(b.id),
+                    "pending_params": R.pending_params(m["strategy_id"]), "reason": reason,
                     "capital": b.capital, "balance": round(self.balance(b), 2),
                     "available": round(self.available(b), 2), "used_margin": round(b.deployed(), 2),
                     "realized_pnl": round(self.realized.get(b.id, 0.0), 2),
                     "unrealized_pnl": round(sum(p.unrealized() for p in b.positions.values()), 2),
-                    "trades": n, "wins": int(s.get("w") or 0),
-                    "win_rate": round(int(s.get("w") or 0) / n * 100, 1) if n else None,
-                    "net_pnl": round(net, 2), "costs": round(float(s.get("costs") or 0), 2),
-                    "profit_factor": pf, "expectancy": round(net / n, 2) if n else None,
-                    "max_drawdown": round(dd.get(b.id, 0.0), 2),
                     "signals": int(g.get("n") or 0), "taken": int(g.get("tk") or 0),
-                    "evidence": evidence(n, net, pf),
                     "open": [{"instrument": p.instrument, "option": p.option, "lots": p.lots,
                               "entry": p.entry, "mark": p.mark, "stop": p.stop, "floor": p.floor,
                               "unrealized": round(p.unrealized(), 2)} for p in b.positions.values()],
-                })
+                }
+                bk = by_book.get(b.id, [])
+                row.update(self.metrics(bk))
+                for sd in ("CE", "PE"):
+                    mm = self.metrics([r for r in bk if r.get("side") == sd])
+                    row[f"{sd.lower()}_trades"], row[f"{sd.lower()}_net"] = mm["trades"], mm["net_pnl"]
+                rows.append(row)
         counts: dict[str, int] = {}
         for r in self.catalogue:
             counts[r["lab_status"]] = counts.get(r["lab_status"], 0) + 1
+        eff: dict[str, int] = {}
+        for r in rows:
+            eff[r["status"]] = eff.get(r["status"], 0) + 1
         return {"enabled": self._enabled(), "policy": POLICY, "rules_version": R.RULES_VERSION,
                 "rule_params": R.P, "min_evidence_trades": MIN_EVIDENCE,
+                "provenance": [{"name": n, "value": v, "source": src, "strategies": u, "note": note,
+                                "approved": src != "C" or n in R.approved_params()}
+                               for n, v, src, u, note in R.PROVENANCE],
+                "policy_provenance": [{"name": n, "value": v, "source": src,
+                                       "approved": src != "C" or n in R.approved_params()}
+                                      for n, v, src in POLICY_PROVENANCE],
                 "total_capital": sum(b.capital for b in self.books), "books": rows,
-                "catalogue_counts": counts, "catalogue_rows": len(self.catalogue),
+                "catalogue_counts": counts, "book_status_counts": eff,
+                "tradable_books": sum(1 for r in rows if r["can_trade"]),
+                "catalogue_rows": len(self.catalogue),
                 "strategies": len({r["strategy_id"] for r in self.catalogue}),
                 "shared": [{"key": r["key"], "strategy_id": r["strategy_id"], "strategy": r["strategy"],
                             "instrument": r["instrument"], "points_to": r["reason_or_stage"]}
                            for r in self.catalogue if not r.get("book_id")]}
 
+    DIMS = ("strategy", "instrument", "side", "trend", "vol_state", "vol_trend", "tod_bucket", "engine_regime")
+
     def analytics(self, by: str = "strategy") -> dict:
-        dims = {"strategy": None, "instrument": "instrument", "trend": "trend", "vol_state": "vol_state",
-                "vol_trend": "vol_trend", "tod_bucket": "tod_bucket", "engine_regime": "engine_regime"}
-        if by not in dims:
-            raise ValueError(f"by must be one of {sorted(dims)}")
-        rows = self.db.query(
-            "SELECT t.book, t.instrument, t.net_pnl, x.strategy_id, c.trend, c.vol_state, c.vol_trend, "
-            "c.tod_bucket, c.engine_regime FROM jr_book_trades t "
-            "JOIN lab_trade_context x ON x.trade_id = t.trade_id "
-            "LEFT JOIN lab_signal_context c ON c.signal_id = x.signal_id "
-            "WHERE substr(t.book, 1, 2) = 'L-' AND t.status = 'CLOSED'")
+        if by not in self.DIMS:
+            raise ValueError(f"by must be one of {list(self.DIMS)}")
         g: dict[tuple, list] = {}
-        for r in rows:
-            k = (r["strategy_id"], r["instrument"]) if by == "strategy" else (r.get(dims[by]) or "UNAVAILABLE",)
-            g.setdefault(k, []).append(float(r["net_pnl"] or 0))
-        out = []
-        for k, nets in g.items():
-            w = [x for x in nets if x > 0]
-            lo = -sum(x for x in nets if x <= 0)
-            pf = round(sum(w) / lo, 2) if lo > 0 else None
-            out.append({"key": list(k), "trades": len(nets), "wins": len(w),
-                        "win_rate": round(len(w) / len(nets) * 100, 1), "net_pnl": round(sum(nets), 2),
-                        "expectancy": round(sum(nets) / len(nets), 2), "profit_factor": pf,
-                        "evidence": evidence(len(nets), sum(nets), pf)})
+        for r in self._closed():
+            k = (r.get("strategy_id"), r["instrument"]) if by == "strategy" else (r.get(by) or "UNAVAILABLE",)
+            g.setdefault(k, []).append(r)
+        out = [{"key": [str(x) for x in k], **self.metrics(v)} for k, v in g.items()]
         out.sort(key=lambda r: -r["net_pnl"])
         return {"by": by, "groups": out, "min_evidence_trades": MIN_EVIDENCE}
-
 
 _books: LabBooks | None = None
 _init_lock = threading.Lock()

@@ -898,6 +898,11 @@ class Settings(BaseSettings):
     # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
     lab_books_enabled: bool = False
     lab_books_capital: float = 250000.0
+    # Devin-chosen (source C) rule/policy details the user approved, by name (see
+    # lab_rules.PROVENANCE / lab_books.POLICY_PROVENANCE); unapproved ones keep a book idle.
+    lab_approved_params: str = ""
+    # JSON overrides of lab_rules.P; any override is recorded as a new rules version.
+    lab_rule_params: str = ""
     syed_gap_min_pct: float = 0.25
     # v3.5.35: SELL research book — margin blocked per short lot, % of strike x lot size.
     paper_sell_margin_pct: float = 15.0

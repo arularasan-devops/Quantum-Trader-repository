@@ -19,10 +19,18 @@ from app.analysis import indicators as ind
 from app.analysis import structure as stx
 from app.execution import base_breakout
 
-RULES_VERSION = "v1"
 P = {
-    "vol_mult": 1.5,          # "with volume" = bar volume >= 1.5x the previous 20 bars' mean
-    "gap_min_pct": 0.3,       # A4/A5/A6/A7/CR15/CR16
+    "vol_mult": 1.5,          # A1/B23/B24: bar volume >= 1.5x the previous bars' mean
+    "vol_base_bars": 20,      # bars in that mean
+    "vol_confirm_mult": 1.5,  # A16/C56/D84/CR1 "with volume" (multiplier not given by the rule)
+    "gap_min_pct": 0.3,       # A4/A5/A6/CR16
+    "gap_open_min_pct": 0.3,  # A7/CR15 "gap open" (threshold not given by the rule)
+    "failed_bars": 3,         # A9/CR11: back inside within 3 bars
+    "atr_1m_n": 14,           # 1-min ATR period for retest tolerances
+    "engulf_extreme_bars": 20, "engulf_vwap_sd": 1.0,
+    "bb_period": 20, "bb_sd": 2.0, "keltner_atr_n": 20,
+    "vwap_dev_sd": 2.0,
+    "poc_wick_frac": 0.5,
     "or_bars": 15,            # A1/A9/A14: 15-min opening range
     "ib_bars": 60,            # A16: first 60 minutes
     "drive_bars": 5,          # A2: 09:15-09:19
@@ -84,13 +92,15 @@ def ist_min(ts: float) -> int:
 def _vol_ok(b: Bars, k: float | None = None, i: int = -1) -> bool:
     k = P["vol_mult"] if k is None else k
     n = len(b) + i if i < 0 else i
-    if n < 20:
+    m = int(P["vol_base_bars"])
+    if n < m:
         return False
-    base = b.v[n - 20:n]
+    base = b.v[n - m:n]
     return base.mean() > 0 and b.v[n] >= k * base.mean()
 
 
-def _atr(b: Bars, n: int = 14) -> float | None:
+def _atr(b: Bars, n: int | None = None) -> float | None:
+    n = int(P["atr_1m_n"]) if n is None else n
     return ind.atr(b.h, b.l, b.c, n) if len(b) > n else None
 
 
@@ -234,9 +244,9 @@ def a7_gap_reversal(x: Ctx):
     if g is None or len(x.today) < 2:
         return None
     c = x.today.c
-    if g >= P["gap_min_pct"] and _cross_dn(c, p["close"]):
+    if g >= P["gap_open_min_pct"] and _cross_dn(c, p["close"]):
         return "PE"
-    if g <= -P["gap_min_pct"] and _cross_up(c, p["close"]):
+    if g <= -P["gap_open_min_pct"] and _cross_up(c, p["close"]):
         return "CE"
     return None
 
@@ -270,13 +280,13 @@ def _failed(c: np.ndarray, hi: float, lo: float, start: int):
     while j >= start and c[j] > hi:
         run += 1
         j -= 1
-    if 1 <= run <= 3 and (j < start or c[j] <= hi):
+    if 1 <= run <= P["failed_bars"] and (j < start or c[j] <= hi):
         return "PE"
     run, j = 0, n - 1
     while j >= start and c[j] < lo:
         run += 1
         j -= 1
-    if 1 <= run <= 3 and (j < start or c[j] >= lo):
+    if 1 <= run <= P["failed_bars"] and (j < start or c[j] >= lo):
         return "CE"
     return None
 
@@ -312,9 +322,9 @@ def a16_ib(x: Ctx):
     r = _opening_range(x, P["ib_bars"])
     if not r:
         return None
-    if _cross_up(x.today.c, r[0]) and _vol_ok(x.today):
+    if _cross_up(x.today.c, r[0]) and _vol_ok(x.today, P["vol_confirm_mult"]):
         return "CE"
-    if _cross_dn(x.today.c, r[1]) and _vol_ok(x.today):
+    if _cross_dn(x.today.c, r[1]) and _vol_ok(x.today, P["vol_confirm_mult"]):
         return "PE"
     return None
 
@@ -403,8 +413,9 @@ def b32_engulfing(x: Ctx):
     bear = b.c[k - 1] > b.o[k - 1] and b.c[k] < b.o[k] and b.o[k] >= b.c[k - 1] and b.c[k] <= b.o[k - 1]
     if not _vol_ok(b, P["engulf_vol"], k):
         return None
-    lo_ext = b.l[k] <= b.l[k - 19:k + 1].min() or (vw is not None and b.l[k] <= vw[k] - sd[k])
-    hi_ext = b.h[k] >= b.h[k - 19:k + 1].max() or (vw is not None and b.h[k] >= vw[k] + sd[k])
+    w, z = int(P["engulf_extreme_bars"]) - 1, P["engulf_vwap_sd"]
+    lo_ext = b.l[k] <= b.l[k - w:k + 1].min() or (vw is not None and b.l[k] <= vw[k] - z * sd[k])
+    hi_ext = b.h[k] >= b.h[k - w:k + 1].max() or (vw is not None and b.h[k] >= vw[k] + z * sd[k])
     if bull and lo_ext and b.c[-1] > b.h[k]:
         return "CE"
     if bear and hi_ext and b.c[-1] < b.l[k]:
@@ -439,20 +450,20 @@ def c56_squeeze(x: Ctx):
         return None
     w = []
     for j in range(len(b) - n - 1, len(b) - 1):
-        up, mid, lo = ind.bollinger(b.c[:j + 1], 20, 2.0)
+        up, mid, lo = ind.bollinger(b.c[:j + 1], int(P["bb_period"]), P["bb_sd"])
         w.append((up - lo) if up is not None else np.inf)
     k = len(b) - 2
     if w[-1] > min(w):
         return None
-    up, mid, lo = ind.bollinger(b.c[:k + 1], 20, 2.0)
-    e = ind.ema_series(b.c[:k + 1], 20)[-1]
-    atr = ind.atr(b.h[:k + 1], b.l[:k + 1], b.c[:k + 1], 20)
+    up, mid, lo = ind.bollinger(b.c[:k + 1], int(P["bb_period"]), P["bb_sd"])
+    e = ind.ema_series(b.c[:k + 1], int(P["bb_period"]))[-1]
+    atr = ind.atr(b.h[:k + 1], b.l[:k + 1], b.c[:k + 1], int(P["keltner_atr_n"]))
     if atr is None or not (up < e + P["keltner_mult"] * atr and lo > e - P["keltner_mult"] * atr):
         return None
-    up2, _, lo2 = ind.bollinger(b.c, 20, 2.0)
-    if b.c[-1] > up2 and _vol_ok(b):
+    up2, _, lo2 = ind.bollinger(b.c, int(P["bb_period"]), P["bb_sd"])
+    if b.c[-1] > up2 and _vol_ok(b, P["vol_confirm_mult"]):
         return "CE"
-    if b.c[-1] < lo2 and _vol_ok(b):
+    if b.c[-1] < lo2 and _vol_ok(b, P["vol_confirm_mult"]):
         return "PE"
     return None
 
@@ -498,9 +509,10 @@ def d79_vwap_dev(x: Ctx):
     vw, sd = _vwap_series(b)
     if vw is None or len(b) < 30:
         return None
-    if b.c[-2] > vw[-2] + 2 * sd[-2] and b.c[-1] <= vw[-1] + 2 * sd[-1]:
+    z = P["vwap_dev_sd"]
+    if b.c[-2] > vw[-2] + z * sd[-2] and b.c[-1] <= vw[-1] + z * sd[-1]:
         return "PE"
-    if b.c[-2] < vw[-2] - 2 * sd[-2] and b.c[-1] >= vw[-1] - 2 * sd[-1]:
+    if b.c[-2] < vw[-2] - z * sd[-2] and b.c[-1] >= vw[-1] - z * sd[-1]:
         return "CE"
     return None
 
@@ -570,9 +582,9 @@ def d84_value_area(x: Ctx):
         return None
     val, _, vah = vp
     c = x.today.c
-    if c[-1] > vah and c[-2] > vah and c[-3] <= vah and _vol_ok(x.today):
+    if c[-1] > vah and c[-2] > vah and c[-3] <= vah and _vol_ok(x.today, P["vol_confirm_mult"]):
         return "CE"
-    if c[-1] < val and c[-2] < val and c[-3] >= val and _vol_ok(x.today):
+    if c[-1] < val and c[-2] < val and c[-3] >= val and _vol_ok(x.today, P["vol_confirm_mult"]):
         return "PE"
     return None
 
@@ -589,9 +601,10 @@ def d85_poc_reject(x: Ctx):
     rng = h - lw
     if rng <= 0:
         return None
-    if lw <= poc < min(o, c) and (min(o, c) - lw) >= 0.5 * rng:
+    f = P["poc_wick_frac"]
+    if lw <= poc < min(o, c) and (min(o, c) - lw) >= f * rng:
         return "CE"
-    if h >= poc > max(o, c) and (h - max(o, c)) >= 0.5 * rng:
+    if h >= poc > max(o, c) and (h - max(o, c)) >= f * rng:
         return "PE"
     return None
 
@@ -633,9 +646,9 @@ def _cr_ranges(x: Ctx):
 
 def cr1_orb(x: Ctx):
     for hi, lo, _ in _cr_ranges(x):
-        if _cross_up(x.today.c, hi) and _vol_ok(x.today):
+        if _cross_up(x.today.c, hi) and _vol_ok(x.today, P["vol_confirm_mult"]):
             return "CE"
-        if _cross_dn(x.today.c, lo) and _vol_ok(x.today):
+        if _cross_dn(x.today.c, lo) and _vol_ok(x.today, P["vol_confirm_mult"]):
             return "PE"
     return None
 
@@ -675,3 +688,105 @@ DETECTORS = {
 }
 # Detectors that fire at most once per book per session (opening-type rules).
 ONCE_PER_DAY = {"A2", "A4", "A5", "A6", "A7", "A8", "CR15", "CR16"}
+
+
+# ---------------------------------------------------------------- provenance
+# Where every v1 rule detail comes from: A = the catalogue rule the user approved,
+# B = existing repository code, C = an implementation choice by Devin. A strategy whose
+# detector depends on any C item cannot trade until that item is approved
+# (QT_LAB_APPROVED_PARAMS, comma-separated names), so no assumption silently trades.
+# (name, value shown, source, strategies, note)
+PROVENANCE = [
+    ("or_bars", "15 bars from the session open", "A", "A1 A9 A14 A6", "15-min opening range"),
+    ("vol_mult", "1.5x", "A", "A1 B23 B24", "rule text: volume >= 1.5x"),
+    ("vol_base_bars", "20 bars", "A", "A1", "rule text: 20-bar average"),
+    ("vol_base_bars_other", "20 bars", "C", "B23 B24 B32 A16 C56 D84 CR1", "rule gives no averaging window"),
+    ("vol_confirm_mult", "1.5x", "C", "A16 C56 D84 CR1", "rule says only 'with volume'"),
+    ("drive_window", "09:15-09:19, all 5 bars", "A", "A2", "A2 v1 approved"),
+    ("drive_atr_mult", "0.6x daily ATR", "A", "A2", "A2 v1 approved"),
+    ("drive_retrace", "<= 30% retrace", "A", "A2", "A2 v1 approved"),
+    ("daily_atr", "Wilder ATR(14), previous 14 completed sessions", "A", "A2", "A2 v1 approved"),
+    ("a2_once", "1 trade per book per day", "A", "A2", "A2 v1 approved"),
+    ("gap_min_pct", "0.3%", "A", "A4 A5 A6 CR16", "rule text"),
+    ("gap_open_min_pct", "0.3%", "C", "A7 CR15", "rule says 'gap open' without a size"),
+    ("first5_candle", "09:15-09:19 (MCX 09:00-09:04) as the 5m candle", "A", "A4 A5 CR16", "rule text: first 5m candle"),
+    ("a4_hold_def", "'holds above prev high' = 5m candle low > previous day high (mirror for A5)", "C", "A4 A5 CR16", ""),
+    ("a6_fail_def", "'fails to extend' = close of the 15-min range back past the day open", "C", "A6", ""),
+    ("a6_target", "standard v1 targets, not 'target prev close'", "C", "A6", "premium targets cannot be an index level"),
+    ("a8_pullback_def", "3 consecutive lower highs (higher lows) on 1-min bars after the bar that made the day high (low)", "C", "A8", ""),
+    ("a8_ema", "EMA20 on 1-min bars", "C", "A8", "timeframe not given"),
+    ("failed_bars", "back inside within 3 bars", "A", "A9", "rule text"),
+    ("cr11_ranges", "'session ranges' = the CR1 09:00-09:29 and 17:30-17:59 ranges", "C", "CR11", ""),
+    ("retest_atr_A14", "0.10x ATR", "A", "A14", "rule text"),
+    ("retest_atr_B25", "0.15x ATR", "A", "B25 CR4", "rule text"),
+    ("atr_1m_n", "ATR(14) on 1-min bars", "C", "A14 B25 CR4", "ATR period/timeframe not given"),
+    ("retest_entry", "retest bar closes back past the level, next bar closes beyond the retest bar", "C", "A14 B25 CR4", ""),
+    ("ib_bars", "first 60 minutes", "A", "A16", "rule text"),
+    ("swing", "swing_points(3,3), confirmed before the signal bar", "A", "B21 B22 B23 B24 B25 CR4 CR7 CR8", "rule text"),
+    ("b21_def", "two rising swing highs and lows, close through the last swing high (mirror B22)", "C", "B21 B22", ""),
+    ("base_breakout", "repo Base Breakout detector (20-bar base, 4x range, 1.5x volume), PE side only", "B", "B30", "execution/base_breakout.py"),
+    ("inside_bar_3m", "3-min inside bar, close beyond mother bar", "A", "B31", "rule text"),
+    ("engulf_vol", "1.3x", "A", "B32", "rule text"),
+    ("engulf_extreme", "20-bar low/high, or VWAP -/+ 1 sd band", "C", "B32", "'swing extreme / VWAP band' not sized"),
+    ("relvol", "3x same-minute mean of 10 sessions, close in top/bottom 25%", "A", "C54", "rule text"),
+    ("squeeze_lookback", "BB width at its 50-bar low", "A", "C56", "rule text"),
+    ("bb_keltner", "Bollinger(20, 2.0); Keltner EMA20 +/- 1.5x ATR20", "C", "C56", "band settings not given"),
+    ("vwap_below_bars", "15 bars below VWAP, next bar holds", "A", "D76 D77", "rule text"),
+    ("vwap_session", "VWAP from the session's 1-min bars (typical price x volume)", "C", "D76 D77 D78 D79 B32", "standard definition"),
+    ("d78_def", "EMA20/EMA50 on 1-min bars; bar touches VWAP and closes back; previous bar did not touch", "C", "D78", ""),
+    ("vwap_dev_sd", "2 sd", "A", "D79", "rule text"),
+    ("vwap_sd_def", "volume-weighted standard deviation of typical price", "C", "D79 B32", ""),
+    ("sweep_bars", "wick beyond PDH/PDL and close back within 2 bars", "A", "D82 D83 CR12", "rule text"),
+    ("volume_profile", "previous day, 50 price bins, 70% value area grown from the POC", "C", "D84 D85", "repo has no volume_profile()"),
+    ("d84_closes", "2 closes outside value", "A", "D84", "rule text"),
+    ("poc_wick_frac", "rejection wick >= 50% of the bar range", "C", "D85", ""),
+    ("e101_slopes", "15m and 3m EMA20 slope same sign", "A", "E101", "rule text"),
+    ("e101_trigger", "1-min close crosses the 1-min EMA20 in that direction", "C", "E101", "rule says only '1m trigger'"),
+    ("cr_or", "MCX 09:00-09:29 and 17:30-17:59 ranges", "A", "CR1", "rule text"),
+    ("cr2_def", "3-min EMA20 > EMA50, bar low <= EMA20 and close back above (mirror)", "A", "CR2", "rule text"),
+    ("once_per_day", "opening-type rules fire once per book per day", "C", "A4 A5 A6 A7 A8 CR15 CR16", "A2's once/day is A"),
+    ("session_complete", "a previous session counts only with bars in its first and last 30 minutes", "C", "A2 A4 A5 A6 A7 C54 D82 D83 D84 D85 CR12 CR15 CR16", "needed for prev-day levels / daily ATR"),
+    ("nse_session_bars", "NSE/BSE 09:15-15:29 bars only", "A", "all NSE/BSE", "A2 v1 approved"),
+]
+
+
+def approved_params() -> set[str]:
+    from app.config import settings
+
+    return {x.strip() for x in str(getattr(settings, "lab_approved_params", "") or "").split(",") if x.strip()}
+
+
+# CRUDEOIL rows that run another row's detector inherit its rule details
+ALIASES = {"CR4": "B25", "CR7": "B23", "CR8": "B24"}
+
+
+def strategy_params(sid: str) -> list[tuple]:
+    ids = {sid, ALIASES.get(sid, sid)}
+    return [p for p in PROVENANCE if ids & set(p[3].split())]
+
+
+def pending_params(sid: str) -> list[str]:
+    """C-source items this strategy depends on that the user has not approved yet."""
+    ok = approved_params()
+    return [p[0] for p in strategy_params(sid) if p[2] == "C" and p[0] not in ok]
+
+
+def _apply_overrides() -> str:
+    """QT_LAB_RULE_PARAMS (JSON) overrides P; any override makes a new rules version."""
+    import hashlib
+    import json
+
+    from app.config import settings
+
+    raw = str(getattr(settings, "lab_rule_params", "") or "").strip()
+    if not raw:
+        return "v1"
+    ov = json.loads(raw)
+    bad = [k for k in ov if k not in P]
+    if bad:
+        raise ValueError(f"unknown Lab rule params: {bad}")
+    P.update(ov)
+    return "v1-x" + hashlib.sha256(json.dumps(ov, sort_keys=True).encode()).hexdigest()[:8]
+
+
+RULES_VERSION = _apply_overrides()

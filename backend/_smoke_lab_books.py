@@ -48,8 +48,25 @@ check("shared rows have no book and say what they point to",
       all(not r["book_id"] and r["reason_or_stage"] for r in cat
           if r["lab_status"].startswith("DUPLICATE")))
 lab = L.LabBooks(Database(db_url()))
-check("67 books can trade, each with a v1 detector",
-      sum(lab.active(b.id) for b in lab.books) == 67)
+check("67 ACTIVE PAPER books have a v1 detector",
+      sum(1 for b in lab.books if lab.meta[b.id]["lab_status"] == "ACTIVE PAPER"
+          and lab.meta[b.id]["strategy_id"] in R.DETECTORS) == 67)
+settings.lab_approved_params = ""
+check("nothing trades until the Devin-chosen policy details are approved",
+      sum(lab.active(b.id) for b in lab.books) == 0)
+POLICY_C = [n for n, _v, src in L.POLICY_PROVENANCE if src == "C"]
+RULE_C = sorted({p[0] for p in R.PROVENANCE if p[2] == "C"})
+settings.lab_approved_params = ",".join(POLICY_C)
+free = {lab.meta[b.id]["strategy_id"] for b in lab.books if lab.active(b.id)}
+check("only strategies built purely from approved (A) / repo (B) details trade by default",
+      free == {"A1", "A9", "B30", "B31", "CR2"} and sum(lab.active(b.id) for b in lab.books) == 9, free)
+st_a2 = lab.effective_status("L-NIFTY-A2")
+check("an unapproved detail keeps the book WAITING FOR APPROVAL with the item named",
+      st_a2[0] == "WAITING FOR APPROVAL" and "session_complete" in st_a2[1], st_a2)
+check("every C item is listed with the strategies that use it",
+      all(p[3] for p in R.PROVENANCE) and set(R.pending_params("A2")) == {"session_complete"})
+settings.lab_approved_params = ",".join(POLICY_C + RULE_C)
+check("with every item approved, all 67 ACTIVE books can trade", sum(lab.active(b.id) for b in lab.books) == 67)
 check("idle books never trade", not any(lab.active(b.id) for b in lab.books
                                          if lab.meta[b.id]["lab_status"] != "ACTIVE PAPER"))
 
@@ -122,7 +139,8 @@ def chain(bts=None, spread=0.5):
 
 st = NS(instrument="NIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
         _feed_health=lambda: NS(underlying_age_sec=1.0), _option_atr=lambda s: 4.0,
-        provider=NS(futures_candles_live=lambda n: cs, _store_key="NIFTY"))
+        provider=NS(futures_candles_live=lambda n: cs, _store_key="NIFTY",
+                    nearest_expiry=lambda: datetime(2026, 12, 8).date()))
 d = NS(spot_price=25060.0)
 url = db_url()
 lab = L.LabBooks(Database(url))
@@ -137,8 +155,11 @@ check("1% of equity: floor(2500 / (8 x 65)) = 4 lots", tr.get("lots") == 4, tr.g
 check("stop/targets v1", (tr.get("stop"), tr.get("target1"), tr.get("target2"), tr.get("target3"))
       == (92.0, 112.0, 120.0, 132.0))
 ctxrow = lab.db.query_one("SELECT * FROM lab_trade_context WHERE book = 'L-NIFTY-A2'") or {}
-check("trade context saved (strike, spread, ATR source)", ctxrow.get("strike") == 25050.0
-      and ctxrow.get("atr_source") == "option 1m candles")
+check("trade context saved (strike, spread, ATR source, expiry)", ctxrow.get("strike") == 25050.0
+      and ctxrow.get("atr_source") == "option 1m candles" and ctxrow.get("expiry") == "2026-12-08")
+check("risk at stop incl. charges <= 1% of equity", ctxrow.get("risk_rupees") is not None
+      and ctxrow["risk_rupees"] <= 2500 and ctxrow["risk_rupees"] == round(8 * 260 + ctxrow["charges_planned"], 2),
+      ctxrow.get("risk_rupees"))
 sig = lab.db.query("SELECT * FROM jr_book_signals WHERE book = 'L-NIFTY-A2'")
 check("one TAKEN journal row + market context", len(sig) == 1 and sig[0]["action"] == "TAKEN"
       and lab.db.query_one("SELECT COUNT(*) AS n FROM lab_signal_context WHERE book = 'L-NIFTY-A2'")["n"] == 1)
@@ -200,6 +221,101 @@ L.LabBooks._prev_days = _pd
 sk = lab8.db.query_one("SELECT * FROM jr_book_signals WHERE book = 'L-NIFTY-A2'") or {}
 check("A2 with < 15 sessions journalled SKIPPED 'no daily ATR'", sk.get("reason") == "no daily ATR"
       and not lab8.db.query("SELECT * FROM jr_book_trades WHERE book = 'L-NIFTY-A2'"))
+
+# ------------------------------------------------------------ sizing (1% incl. charges, never rounded up)
+n3, r3, c3 = L.size_lots(100.0, 90.5, 65, 2500.0, 250000.0, "NIFTY")
+check("9.5-pt stop: 4 lots would be ₹2,470 + charges > ₹2,500 -> 3 lots", n3 == 3 and r3 <= 2500
+      and abs(r3 - (9.5 * 195 + c3)) < 0.01, (n3, r3, c3))
+check("1 lot over budget -> 0 lots (skip)", L.size_lots(100.0, 60.0, 65, 2500.0, 250000.0, "NIFTY")[0] == 0)
+check("capital cap incl. charges", L.size_lots(100.0, 99.0, 65, 1e9, 6600.0, "NIFTY")[0] == 1)
+
+# ------------------------------------------------------------ exit / trail scenarios vs Paper Books manage()
+
+
+def scenario(bids, restart_after=None, at=None):
+    lb = L.LabBooks(Database(u := db_url()))
+    lb.on_tick(st, d, chain(), NOW)
+    bk = lb._by_id["L-NIFTY-A2"]
+    shadow = copy.deepcopy(next(iter(bk.positions.values())))
+    seq = []
+    for i, bid in enumerate(bids):
+        if restart_after is not None and i == restart_after:
+            lb = L.LabBooks(Database(u))
+            bk = lb._by_id["L-NIFTY-A2"]
+        ch = chain()
+        ch[2] = q(25050, "CE", bid + 0.5, None)
+        ch[2].bid = bid
+        t = (at or NOW + 10) + i
+        lb.on_tick(st, d, ch, t)
+        seq.append(pb.manage(shadow, bid, 250000.0) if not (at and lb._past_cutoff("NIFTY", t)) else "SQUARE-OFF")
+        if any(seq):
+            break
+    row = lb.db.query_one("SELECT * FROM jr_book_trades WHERE book = 'L-NIFTY-A2'")
+    x = lb.db.query_one("SELECT * FROM lab_trade_context WHERE book = 'L-NIFTY-A2'")
+    return lb, bk, row, x, shadow, next((r for r in seq if r), None)
+
+
+lb, bk, row, x, sh, want = scenario([95.0, 92.0])
+check("stop loss at the initial stop, at the bid", row["exit_reason"] == "STOP LOSS" == want and row["exit_price"] == 92.0)
+check("loss at the stop stays within the planned risk", x["loss_beyond_plan"] == 0.0 and -row["net_pnl"] <= x["risk_rupees"] + 0.01)
+lb, bk, row, x, sh, want = scenario([85.0])
+check("gap through the stop: exit at the actual bid, overrun recorded", row["exit_reason"] == "STOP LOSS"
+      and row["exit_price"] == 85.0 and x["loss_beyond_plan"] > 0, (row["exit_price"], x["loss_beyond_plan"]))
+lb, bk, row, x, sh, want = scenario([105.0, 103.0])
+check("pre-T1: arms at 40% to T1, break-even, 30% give-back trail", row["exit_reason"] == "PRE-T1 PEAK TRAIL" == want
+      and row["stop"] == 103.5 and row["exit_price"] == 103.0, (row["exit_reason"], row["stop"]))
+lb, bk, row, x, sh, want = scenario([112.5, 121.0, 125.0, 117.0])
+check("T2 trail: floor max(T2, peak - 50% of peak-T1)", row["exit_reason"] == "T2 TRAIL" == want
+      and row["floor"] == sh.floor == 120.0, (row["exit_reason"], row["floor"]))
+lb, bk, row, x, sh, want = scenario([113.0, 121.0, 133.0, 140.0, 128.0])
+check("T3 runner: floor max(T3, peak x 0.92)", row["exit_reason"] == "T3 RUNNER TRAIL" == want
+      and row["floor"] == 132.0, (row["exit_reason"], row["floor"]))
+check("no partial exits: full quantity closed, reserved capital released",
+      row["lots"] == 4 and not bk.positions and bk.deployed() == 0.0
+      and abs(lb.available(bk) - (250000 + row["net_pnl"])) < 0.01)
+lb, bk, row, x, sh, want = scenario([101.0], at=T0 + 360 * 60)
+check("square-off at 15:15 at the bid", row["exit_reason"] == "SQUARE-OFF" and row["exit_price"] == 101.0)
+lb, bk, row, x, sh, want = scenario([105.0, 103.0], restart_after=1)
+check("restart keeps the trail state (armed stop 103.5, peak 105)", row["exit_reason"] == "PRE-T1 PEAK TRAIL" == want
+      and row["exit_price"] == 103.0, row["exit_reason"])
+
+# ------------------------------------------------------------ option ATR persistence
+lp = L.LabBooks(Database(u2 := db_url()))
+base_t = NOW + 3600
+for i in range(16):
+    for j, px in enumerate((100.0, 102.0, 99.0, 101.0)):
+        qq = q(25050, "CE", px, None)
+        lp._premium_bars([qq], base_t + i * 60 + j * 10)
+lp._premium_bars([], base_t + 16 * 60 + 1)
+check("finished premium bars are persisted", lp.db.query_one("SELECT COUNT(*) AS n FROM lab_premium_bars")["n"] == 16)
+L_time = L.time.time
+L.time.time = lambda: base_t + 16 * 60 + 5
+lp3 = L.LabBooks(Database(u2))
+L.time.time = lambda: base_t + 10 * 3600
+lp4 = L.LabBooks(Database(u2))
+L.time.time = L_time
+check("after a restart the ATR is available at once from persisted bars (no 15-min warm-up)",
+      abs((lp3._prem.atr("N25050CE", 14, base_t + 16 * 60 + 5) or 0) - 3.0) < 1e-6)
+check("a restart hours later loads no old bars", not lp4._prem.done)
+check("persisted bars are never reused for another contract", lp3._prem.atr("N25000CE", 14, base_t + 16 * 60 + 5) is None)
+check("bars older than 30 min are not used", lp3._prem.atr("N25050CE", 14, base_t + 60 * 60) is None)
+settings.data_provider = "angelone"
+lst = L.LabBooks(Database(db_url()))
+for i in range(3):
+    lst._premium_bars([q(25050, "CE", 100.0, base_t - 30)], base_t + i * 60)
+check("stale quotes (> 5 s) never enter an option bar", not lst._prem.done and not lst._prem.cur)
+settings.data_provider = "simulated"
+
+# ------------------------------------------------------------ versions and metrics
+settings.lab_rule_params = '{"vol_mult": 1.8}'
+v = R._apply_overrides()
+check("a rule override is a new rules version", v.startswith("v1-x") and R.P["vol_mult"] == 1.8)
+R.P["vol_mult"] = 1.5
+settings.lab_rule_params = ""
+mt = L.LabBooks.metrics([{"net_pnl": x} for x in (100.0, -50.0, -30.0, 200.0)])
+check("metrics: PF, expectancy, avg win/loss, max consecutive losses, drawdown",
+      (mt["profit_factor"], mt["expectancy"], mt["avg_win"], mt["avg_loss"], mt["max_consec_losses"],
+       mt["max_drawdown"], mt["evidence"]) == (3.75, 55.0, 150.0, -40.0, 2, 80.0, "INSUFFICIENT EVIDENCE"), mt)
 
 # ------------------------------------------------------------ skips (live freshness rules)
 settings.data_provider = "angelone"
