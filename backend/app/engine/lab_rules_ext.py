@@ -98,7 +98,7 @@ def _sub(x: Ctx, k: int) -> Ctx:
 # ------------------------------------------------------------- opening family
 def a3_drive_pullback(x: Ctx):
     b, k = x.today, int(P["drive_bars"])
-    if len(b) < k + 3:
+    if len(b) < k + 2:
         return None
     side = R.a2_drive(_sub(x, k))
     if side not in ("CE", "PE"):
@@ -178,9 +178,11 @@ def a18_first_hour_reversal(x: Ctx):
     b, (hi, lo, end) = x.today, r
     n, w = _n(b), int(P["a18_sweep_bars"])
     s = slice(max(end + 1, n - w + 1), n + 1)
-    if b.h[s].max(initial=-np.inf) > hi and b.c[n] < hi <= b.c[n - 1] or (b.h[n] > hi > b.c[n] and n - 1 > end and b.c[n - 1] <= hi):
+    if n <= end:
+        return None
+    if lo <= b.c[n] and (b.h[s].max() > hi and b.c[n] < hi <= b.c[n - 1] or (b.h[n] > hi > b.c[n] and b.c[n - 1] <= hi)):
         return "PE"
-    if b.l[s].min(initial=np.inf) < lo and b.c[n] > lo >= b.c[n - 1] or (b.l[n] < lo < b.c[n] and n - 1 > end and b.c[n - 1] >= lo):
+    if b.c[n] <= hi and (b.l[s].min() < lo and b.c[n] > lo >= b.c[n - 1] or (b.l[n] < lo < b.c[n] and b.c[n - 1] >= lo)):
         return "CE"
     return None
 
@@ -233,7 +235,7 @@ def b28_zone_reaction(x: Ctx):
     if not a or n < 5:
         return None
     nb = int(P["zone_base_bars"])
-    for k in range(n - 2, max(nb, n - int(P["zone_lookback"])) - 1, -1):
+    for k in range(n - 1, max(nb, n - int(P["zone_lookback"])) - 1, -1):
         rng = b.h - b.l
         if rng[k] < P["zone_impulse_atr"] * a or not np.all(rng[k - nb:k] <= P["zone_small_atr"] * a):
             continue
@@ -374,9 +376,10 @@ def b47_order_block(x: Ctx):
     b = x.today
     n = _n(b)
     sh, sl = _swings(b)
+    right = int(P["swing"][1])
     for k in range(n - 1, 5, -1):
-        hs = [p for p in sh if p[0] < k]
-        ls = [p for p in sl if p[0] < k]
+        hs = [p for p in sh if p[0] + right < k]   # confirmed before the breakout bar
+        ls = [p for p in sl if p[0] + right < k]
         if hs and b.c[k] > hs[-1][1] >= b.c[k - 1]:
             j = next((i for i in range(k - 1, -1, -1) if b.c[i] < b.o[i]), None)
             if j is None:
@@ -537,21 +540,24 @@ def c62_vol_shock_reversal(x: Ctx):
     return None
 
 
-def _rv(c: np.ndarray, n: int) -> float | None:
+def _rv(c: np.ndarray, n: int, t: np.ndarray | None = None) -> float | None:
     if len(c) < n + 1:
         return None
     r = np.diff(np.log(c[-n - 1:]))
-    return float(r.std())
+    if t is not None:
+        r = r[np.diff(t[-n - 1:]) <= 60]   # an overnight/session gap is not a 1-minute return
+    return float(r.std()) if len(r) >= 2 else None
 
 
-def _rv_ratio_at(c: np.ndarray) -> float | None:
-    s, lg = _rv(c, int(P["rv_short"])), _rv(c, int(P["rv_long"]))
+def _rv_ratio_at(c: np.ndarray, t: np.ndarray | None = None) -> float | None:
+    s, lg = _rv(c, int(P["rv_short"]), t), _rv(c, int(P["rv_long"]), t)
     return s / lg if s is not None and lg else None
 
 
 def c65_vol_regime_transition(x: Ctx):
-    c = x.mtf.c if x.mtf is not None and len(x.mtf) else x.today.c
-    r1, r0 = _rv_ratio_at(c), _rv_ratio_at(c[:-1])
+    src = x.mtf if x.mtf is not None and len(x.mtf) else x.today
+    c, t = src.c, src.t
+    r1, r0 = _rv_ratio_at(c, t), _rv_ratio_at(c[:-1], t[:-1])
     if r1 is None or r0 is None or not (r0 < P["rv_ratio"] <= r1):
         return None
     k = int(P["rv_short"])
@@ -621,11 +627,14 @@ def c73_statistical_breakout(x: Ctx):
 
 
 def c74_adaptive_momentum(x: Ctx):
-    c = x.mtf.c if x.mtf is not None and len(x.mtf) else x.today.c
+    src = x.mtf if x.mtf is not None and len(x.mtf) else x.today
+    c, t = src.c, src.t
     n = len(c) - 1
     if n < int(P["rv_long"]) + 40:
         return None
-    rvs = [_rv(c[:i + 1], int(P["rv_short"])) for i in range(n - int(P["rv_long"]), n + 1)]
+    rvs = [_rv(c[:i + 1], int(P["rv_short"]), t[:i + 1]) for i in range(n - int(P["rv_long"]), n + 1)]
+    if any(v is None for v in rvs):
+        return None
     cur = rvs[-1]
     lo, hi = np.percentile(rvs[:-1], [33.3, 66.7])
     look = P["adapt_grid"][0 if cur <= lo else 2 if cur >= hi else 1]

@@ -72,9 +72,10 @@ check("data-less rows show WAITING FOR DATA",
           if lab.meta[b.id]["lab_status"] in ("WAITING FOR DATA", "BLOCKED")))
 nd = [b.id for b in lab.books if lab.meta[b.id]["lab_status"] in L.BUILDABLE
       and lab.meta[b.id]["strategy_id"] not in R.DETECTORS]
-check("books without a detector say DETECTOR NOT IMPLEMENTED with a reason, never trade",
-      all(lab.effective_status(i)[0] == "DETECTOR NOT IMPLEMENTED" and lab.effective_status(i)[1]
-          and not lab.active(i) for i in nd), len(nd))
+check("books without a detector say DETECTOR NOT IMPLEMENTED (or WAITING FOR DATA for event feeds) with a reason, never trade",
+      all(lab.effective_status(i)[0] == ("WAITING FOR DATA" if L.NOT_IMPLEMENTED.get(lab.meta[i]["strategy_id"], "")
+                                         .startswith("WAITING FOR DATA") else "DETECTOR NOT IMPLEMENTED")
+          and lab.effective_status(i)[1] and not lab.active(i) for i in nd), len(nd))
 check("idle books never trade", not any(lab.active(b.id) for b in lab.books
                                          if lab.meta[b.id]["lab_status"] not in L.BUILDABLE))
 settings.lab_books_enabled = False
@@ -538,6 +539,15 @@ oc = lo5._opt_ctx(_St(), "NIFTY", L.session_date(t5), t5 + 19 * 60, qd)
 check("Lab builds the option series from its own premium bars (CE+PE, 20 bars, IV recorded)",
       oc and len(oc.get("CE") or []) == 20 and len(oc.get("PE") or []) == 20 and oc["CE"].c[-1] == 119.0
       and np_.isfinite(oc["CE"].iv).all(), oc and {k: len(v) for k, v in oc.items() if hasattr(v, "c")})
+
+E = R._ext
+check("RV ignores the overnight gap between sessions",
+      E._rv(np_.r_[np_.full(10, 100.0), np_.full(10, 110.0)], 19,
+            np_.r_[np_.arange(10) * 60.0, 86400 + np_.arange(10) * 60.0]) == 0.0)
+zv = R.Bars(T0 + 60.0 * np_.arange(25), np_.full(25, 100.0), np_.r_[np_.full(23, 101.0), 105.0, 104.0],
+            np_.full(25, 99.0), np_.r_[np_.full(24, 100.0), 99.0], np_.zeros(25))
+check("C55: zero published volume is never a climax",
+      E.c55_volume_exhaustion(R.Ctx("NIFTY", "NSE", 555, zv, R.Bars(*(np_.array([]),) * 6), False, [], None)) is None)
 
 src = open(L.__file__).read() + open(R.__file__).read() + open(R._ext.__file__).read() + open(R._opt.__file__).read()
 check("Lab has no broker/order path", not any(k in src for k in ("place_order", "execution.live", "smartapi",
