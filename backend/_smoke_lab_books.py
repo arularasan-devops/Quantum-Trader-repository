@@ -322,7 +322,36 @@ lst = L.LabBooks(Database(db_url()))
 for i in range(3):
     lst._premium_bars([q(25050, "CE", 100.0, base_t - 30)], base_t + i * 60)
 check("stale quotes (> 5 s) never enter an option bar", not lst._prem.done and not lst._prem.cur)
+lst2 = L.LabBooks(Database(db_url()))
+m0 = int(base_t // 60) * 60
+lst2._premium_bars([q(25050, "CE", 100.0, m0 + 58)], m0 + 59)
+lst2._premium_bars([q(25050, "CE", 100.0, m0 + 58)], m0 + 62)
+lst2._premium_bars([q(25050, "CE", 101.0, m0 + 61)], m0 + 63)
+cb = lst2._prem.cur.get("N25050CE") or []
+cb_done = list(lst2._prem.done.get("N25050CE") or [])
+check("a cached quote counts once, in the minute of its quote time", cb_done and cb_done[-1][0] == m0 // 60
+      and cb_done[-1][5] == 1 and cb and cb[0] == m0 // 60 + 1 and cb[5] == 1, (cb_done, cb))
 settings.data_provider = "simulated"
+
+closed_v1 = len(lb._closed())
+_rv = R.RULES_VERSION
+R.RULES_VERSION = "v1-xdeadbeef"
+check("evidence counts only trades of the active rules version", closed_v1 >= 1 and len(lb._closed()) == 0, closed_v1)
+R.RULES_VERSION = _rv
+
+import subprocess  # noqa: E402
+for bad_raw in ('{"vol_mult": 1.8', '{"no_such_param": 1}'):
+    pr = subprocess.run([sys.executable, "-c", "from app.engine import lab_books as L, lab_rules as R; "
+                         "print(R.RULES_VERSION, bool(R.OVERRIDE_ERROR))"],
+                        env={**os.environ, "QT_LAB_RULE_PARAMS": bad_raw}, capture_output=True, text=True,
+                        cwd=os.path.dirname(os.path.abspath(__file__)))
+    check(f"bad QT_LAB_RULE_PARAMS {bad_raw!r} does not stop the import",
+          pr.returncode == 0 and pr.stdout.split()[-2:] == ["v1-invalid-overrides", "True"], pr.stderr[-300:])
+R.OVERRIDE_ERROR = "ValueError: test"
+_ib = next(b for b, r in lb.meta.items() if r["lab_status"] not in ("WAITING FOR DATA", "BLOCKED"))
+check("with invalid overrides no Lab book can trade", not any(lb.active(b) for b in lb.meta))
+check("invalid overrides are shown on the board", lb.effective_status(_ib)[1].startswith("invalid QT_LAB_RULE_PARAMS"))
+R.OVERRIDE_ERROR = ""
 
 # ------------------------------------------------------------ versions and metrics
 settings.lab_rule_params = '{"vol_mult": 1.8}'
@@ -398,7 +427,7 @@ try:
 except Exception as e:  # noqa: BLE001
     check("read app/main.py BOOK_FAMILIES", False, repr(e))
 
-src = open(L.__file__).read() + open(R.__file__).read()
+src = open(L.__file__).read() + open(R.__file__).read() + open(R._ext.__file__).read()
 check("Lab has no broker/order path", not any(k in src for k in ("place_order", "execution.live", "smartapi",
                                                                   "jr_open_positions", "kill_switch")))
 check("switch is OFF by default", type(settings).model_fields["lab_books_enabled"].default is False)
