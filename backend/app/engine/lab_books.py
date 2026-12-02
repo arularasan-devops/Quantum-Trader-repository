@@ -275,6 +275,7 @@ class LabBooks(StrategyBooks):
         self._seen: set[str] = set()
         self._once: set[tuple] = set()
         self._prem = PremiumBars()
+        self._prem_seen: dict[str, float] = {}
         self._mae: dict[str, float] = {}
         self._hist: dict[tuple, list] = {}
         self._gap: dict[tuple, int] = {}
@@ -386,7 +387,11 @@ class LabBooks(StrategyBooks):
             bts = getattr(q, "book_ts", None)
             if not sim and (bts is None or now - float(bts) > POLICY["max_option_quote_age_sec"]):
                 continue   # a stale quote never enters an option bar
-            done = self._prem.update(q.symbol, float(q.premium or 0), now)
+            if not sim:
+                if self._prem_seen.get(q.symbol) == float(bts):
+                    continue   # the same cached quote is counted once, in the bar it arrived
+                self._prem_seen[q.symbol] = float(bts)
+            done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
             if done:
                 rows.append((q.symbol, done))
         rows += self._prem.finish(now)
