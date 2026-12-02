@@ -76,10 +76,11 @@ class Ctx:
     new3: bool                    # a 3-min bar completed with the last 1-min bar
     prev_days: list = field(default_factory=list)   # [(day, Bars)] oldest -> newest, completed sessions
     mtf: Bars | None = None       # recent completed 1-min bars incl. earlier sessions (E101)
+    prev_missing: bool = False    # the latest session was simulated/incomplete: no previous-day levels
 
     @property
     def prev(self) -> dict | None:
-        if not self.prev_days:
+        if not self.prev_days or self.prev_missing:
             return None
         b = self.prev_days[-1][1]
         return {"open": b.o[0], "high": b.h.max(), "low": b.l.min(), "close": b.c[-1]}
@@ -575,7 +576,7 @@ def volume_profile(b: Bars, bins: int | None = None, va: float | None = None):
 
 
 def d84_value_area(x: Ctx):
-    if not x.prev_days or len(x.today) < 21:
+    if not x.prev_days or x.prev_missing or len(x.today) < 21:
         return None
     vp = volume_profile(x.prev_days[-1][1])
     if not vp:
@@ -590,7 +591,7 @@ def d84_value_area(x: Ctx):
 
 
 def d85_poc_reject(x: Ctx):
-    if not x.prev_days or not len(x.today):
+    if not x.prev_days or x.prev_missing or not len(x.today):
         return None
     vp = volume_profile(x.prev_days[-1][1])
     if not vp:

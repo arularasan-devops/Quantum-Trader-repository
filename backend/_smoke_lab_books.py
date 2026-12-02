@@ -353,6 +353,11 @@ check("with invalid overrides no Lab book can trade", not any(lb.active(b) for b
 check("invalid overrides are shown on the board", lb.effective_status(_ib)[1].startswith("invalid QT_LAB_RULE_PARAMS"))
 R.OVERRIDE_ERROR = ""
 
+_c = ctx(drive(True))
+_c.prev_missing = True
+check("a simulated/incomplete latest session gives no previous-day levels (no false gap)",
+      _c.prev is None and R.a4_gap_up(_c) is None and R.d84_value_area(_c) is None and R.d85_poc_reject(_c) is None)
+
 # ------------------------------------------------------------ versions and metrics
 settings.lab_rule_params = '{"vol_mult": 1.8}'
 v = R._apply_overrides()

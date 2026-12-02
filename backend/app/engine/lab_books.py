@@ -278,6 +278,7 @@ class LabBooks(StrategyBooks):
         self._prem_seen: dict[str, float] = {}
         self._mae: dict[str, float] = {}
         self._hist: dict[tuple, list] = {}
+        self._prev_missing: dict[str, bool] = {}
         self._gap: dict[tuple, int] = {}
         self._load()
         for r in self.db.query("SELECT book, COALESCE(SUM(net_pnl), 0) AS n FROM jr_book_trades "
@@ -427,16 +428,20 @@ class LabBooks(StrategyBooks):
             except Exception:
                 sim_days = set()
         by_day: dict[str, list] = {}
+        seen: set[str] = set()
         for x in hist:
-            if session_date(float(x.time)) in sim_days:
-                continue
             if o <= R.ist_min(float(x.time)) < c:
-                by_day.setdefault(session_date(float(x.time)), []).append(x)
+                seen.add(session_date(float(x.time)))
+                if session_date(float(x.time)) not in sim_days:
+                    by_day.setdefault(session_date(float(x.time)), []).append(x)
         for d in sorted(k for k in by_day if k < day):
             cs = by_day[d]
             # a completed session: bars from the first and the last 30 minutes are present
             if R.ist_min(float(cs[0].time)) <= o + 30 and R.ist_min(float(cs[-1].time)) >= c - 31:
                 out.append((d, R.Bars.of(cs)))
+        last = max((k for k in seen if k < day), default=None)
+        # the latest session was simulated or incomplete: no older day stands in as "previous day"
+        self._prev_missing[inst] = bool(last) and (not out or out[-1][0] != last)
         self._hist = {k: v for k, v in self._hist.items() if k[0] != inst}
         self._hist[key] = out
         return out
@@ -483,7 +488,8 @@ class LabBooks(StrategyBooks):
         ctx = R.Ctx(inst, ex, o, R.Bars.of(today),
                     R.Bars(*(np.array([x[i] for x in b3], dtype=float) for i in range(6))),
                     bool(b3) and int(b3[-1][0]) + 180 == bar + 60,
-                    self._prev_days(st, inst, day, o, c), R.Bars.of(insess))
+                    self._prev_days(st, inst, day, o, c), R.Bars.of(insess),
+                    prev_missing=self._prev_missing.get(inst, False))
         mkt = None
         for bid in self._inst_books[inst]:
             if not self.active(bid):
