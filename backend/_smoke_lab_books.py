@@ -100,6 +100,8 @@ check("A2 up drive -> CE", R.a2_drive(ctx(drive(True))) == "CE")
 check("A2 down drive -> PE", R.a2_drive(ctx(drive(False))) == "PE")
 check("A2 skips a missing drive bar", R.a2_drive(ctx(drive(True)[:2] + drive(True)[3:])) is None)
 check("A2 skips with < 15 prior sessions", R.a2_drive(ctx(drive(True), prev[-14:])) is None)
+check("A2 skip reasons", R.a2_skip_reason(ctx(drive(True)[:2] + drive(True)[3:])) == "incomplete drive window"
+      and R.a2_skip_reason(ctx(drive(True), prev[-14:])) == "no daily ATR" and R.a2_skip_reason(ctx(drive(True))) is None)
 check("A2 daily ATR = mean TR of the previous 14 sessions", R.daily_atr(prev) == 100.0)
 
 # ------------------------------------------------------------ entry, accounting
@@ -189,6 +191,15 @@ a2 = next(r for r in s["books"] if r["book"] == "L-NIFTY-A2")
 check("summary: 1 trade = INSUFFICIENT EVIDENCE", a2["trades"] == 1 and a2["evidence"] == "INSUFFICIENT EVIDENCE")
 check("analytics by strategy and by trend", lab2.analytics("strategy")["groups"][0]["key"] == ["A2", "NIFTY"]
       and lab2.analytics("trend")["groups"])
+
+lab8 = L.LabBooks(Database(db_url()))
+_pd = L.LabBooks._prev_days
+L.LabBooks._prev_days = lambda self, st, inst, d, o, c: prev[-14:]
+lab8.on_tick(st, d, chain(), NOW)
+L.LabBooks._prev_days = _pd
+sk = lab8.db.query_one("SELECT * FROM jr_book_signals WHERE book = 'L-NIFTY-A2'") or {}
+check("A2 with < 15 sessions journalled SKIPPED 'no daily ATR'", sk.get("reason") == "no daily ATR"
+      and not lab8.db.query("SELECT * FROM jr_book_trades WHERE book = 'L-NIFTY-A2'"))
 
 # ------------------------------------------------------------ skips (live freshness rules)
 settings.data_provider = "angelone"

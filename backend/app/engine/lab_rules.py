@@ -139,6 +139,16 @@ def _vwap_series(b: Bars):
     return vw, np.sqrt(np.clip(var, 0, None))
 
 
+def a2_skip_reason(x: Ctx) -> str | None:
+    """Why A2 cannot be evaluated at the end of its drive window (journalled as SKIPPED)."""
+    b = x.today
+    if [ist_min(t) for t in b.t] != list(range(x.open_min, x.open_min + P["drive_bars"])):
+        return "incomplete drive window"
+    if daily_atr(x.prev_days, P["daily_atr_n"]) is None:
+        return "no daily ATR"
+    return None
+
+
 def daily_atr(prev_days: list, n: int = 14) -> float | None:
     """Wilder ATR(n) seed over the previous n completed sessions (n+1 sessions needed)."""
     if len(prev_days) < n + 1:

@@ -316,6 +316,12 @@ class LabBooks(StrategyBooks):
             sid = self.meta[bid]["strategy_id"]
             if sid in R.ONCE_PER_DAY and (bid, day) in self._once:
                 continue
+            if sid == "A2" and R.ist_min(bar) == o + R.P["drive_bars"] - 1:
+                why = R.a2_skip_reason(ctx)
+                if why:
+                    self._once.add((bid, day))
+                    self._final(st, [bid, sid, "-", bar, bar + 60, None, ""], "SKIPPED", why, now)
+                    continue
             try:
                 side = R.DETECTORS[sid](ctx)
             except Exception:  # noqa: BLE001
