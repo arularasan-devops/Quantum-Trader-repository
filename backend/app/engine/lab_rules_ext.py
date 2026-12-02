@@ -142,7 +142,7 @@ def a15_or_compression(x: Ctx):
 def a12_open_accel(x: Ctx):
     b, k = x.today, int(P["a12_bars"])
     n = _n(b)
-    if n < k or ist_min(b.t[n]) >= x.open_min + int(P["a12_window"]):
+    if n < k - 1 or ist_min(b.t[n]) >= x.open_min + int(P["a12_window"]):
         return None
     s = slice(n - k + 1, n + 1)
     body = b.c[s] - b.o[s]
@@ -436,8 +436,9 @@ def c55_volume_exhaustion(x: Ctx):
     k = n - 1
     if k < m:
         return None
-    if b.v[k] < P["climax_mult"] * b.v[k - m:k].mean():
-        return None
+    base = b.v[k - m:k].mean()
+    if base <= 0 or b.v[k] < P["climax_mult"] * base:
+        return None   # no volume published is never a climax
     inside = b.h[n] <= b.h[k] and b.l[n] >= b.l[k]
     if b.h[k] >= b.h[:k].max() and (inside or b.c[n] < b.o[n]):
         return "PE"
@@ -899,7 +900,7 @@ def e116_time_of_day(x: Ctx):
 def e124_sequence(x: Ctx):
     b = x.today
     n = _n(b)
-    if n < 5:
+    if n < 4:
         return None
     inside = b.h[n - 1] <= b.h[n - 2] and b.l[n - 1] >= b.l[n - 2]
     if not inside:
