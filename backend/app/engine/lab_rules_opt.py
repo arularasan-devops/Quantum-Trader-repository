@@ -259,8 +259,8 @@ def f146_iv_below_rv(x: Ctx):
     if s is None or not np.isfinite(s.iv[-1]) or s.iv[-1] <= 0:
         return None
     r = np.diff(np.log(c[-(n + 1):]))[np.diff(b.t[-(n + 1):]) <= 60]   # 1-minute returns only
-    if len(r) < n // 2:
-        return None
+    if len(r) < n:
+        return None   # the full 30-return window, no minute missing
     per_day = 870 if x.exchange == "MCX" else 375
     rv = float(np.std(r, ddof=1)) * np.sqrt(per_day * 252)
     return side if s.iv[-1] <= rv else None

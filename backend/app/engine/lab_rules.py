@@ -804,6 +804,7 @@ ALIASES.update(_opt.OPT_ALIASES)
 ONCE_PER_DAY |= _opt.OPT_ONCE
 PROVENANCE += _opt.OPT_PROVENANCE
 OPT_NEEDED = set(_opt.OPT_DETECTORS) - {"F138", "CR48"}
+OPT_PINNED = OPT_NEEDED - {"F136", "CR46", "F147"}   # rules that test the contract they buy
 
 OVERRIDE_ERROR = ""
 try:

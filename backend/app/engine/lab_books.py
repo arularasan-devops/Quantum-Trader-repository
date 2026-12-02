@@ -407,8 +407,10 @@ class LabBooks(StrategyBooks):
             done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
             mx = int((now if sim else float(bts)) // 60)
             ox = self._ox.setdefault(q.symbol, {})
-            if mx == int(now // 60):   # IV/Greeks use the current underlying: never backdate them
-                ox[mx] = tuple(_f(getattr(q, k, None)) for k in _OX)
+            vals = [_f(getattr(q, k, None)) for k in _OX]
+            if mx != int(now // 60):   # IV/Greeks use the current underlying: never backdate them
+                vals[0] = vals[1] = float("nan")
+            ox[mx] = tuple(vals)       # the quote's own bid/ask/sizes/OI/volume: last fresh one of its minute
             if len(ox) > 50:
                 for k in sorted(ox)[:-45]:
                     del ox[k]
@@ -580,7 +582,7 @@ class LabBooks(StrategyBooks):
                 self._once.add((bid, day))
             mkt = mkt or self._market(ctx, st, now)
             item = [bid, sid, side, bar, bar + 60, mkt, ""]
-            pin = (ctx.opt or {}).get(side + "_sym") if sid in R.OPT_NEEDED else None
+            pin = (ctx.opt or {}).get(side + "_sym") if sid in R.OPT_PINNED else None
             if pin:
                 self._pin[(bid, bar, side)] = pin
             r = self._try(st, d, quotes, item, now)
