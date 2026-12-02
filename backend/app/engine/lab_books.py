@@ -297,7 +297,8 @@ class LabBooks(StrategyBooks):
     def _past_cutoff(inst: str, now: float) -> bool:
         if settings.hours_ignored():
             return False
-        cut = _SQ.get(str(get_spec(inst).exchange or "").upper())
+        ex = str(get_spec(inst).exchange or "").upper()
+        cut = _SQ["MCX"] if ex == "MCX" else _SQ["NSE"] if ex in ("NFO", "NSE", "BFO", "BSE") else None
         return cut is not None and R.ist_min(now) >= cut
 
     def _profit_lock(self, b: Book, now: float) -> None:
@@ -324,6 +325,10 @@ class LabBooks(StrategyBooks):
                     bid_px = float(getattr(q, "bid", 0) or 0) if q is not None else 0.0
                     if bid_px <= 0:
                         continue   # exits only at a real bid
+                    bts = getattr(q, "book_ts", None)
+                    if str(settings.data_provider).lower() != "simulated" and (
+                            bts is None or now - float(bts) > POLICY["max_option_quote_age_sec"]):
+                        continue   # a carried-forward (stale) book is never an exit price
                     self._mae[p.trade_id] = min(self._mae.get(p.trade_id, p.entry), bid_px)
                     before = tuple(getattr(p, c) for c in _POS_COLS)
                     reason = self._session_exit(p, now) or manage(p, bid_px, b.capital)
@@ -380,8 +385,21 @@ class LabBooks(StrategyBooks):
             hist = storage.store.candles(getattr(st.provider, "_store_key", inst), 15000)
         except Exception:
             hist = []
+        sim_days: set[str] = set()
+        if str(settings.data_provider).lower() != "simulated":
+            try:   # candles carry no feed tag: drop any day the simulator also wrote
+                with storage.store._lock:
+                    rows = storage.store._db.execute(
+                        "SELECT DISTINCT date(ts + 19800, 'unixepoch') FROM chain_snapshots"
+                        " WHERE instrument = ? AND source = 'SIMULATOR'",
+                        (getattr(st.provider, "_store_key", inst),)).fetchall()
+                sim_days = {str(r[0]) for r in rows}
+            except Exception:
+                sim_days = set()
         by_day: dict[str, list] = {}
         for x in hist:
+            if session_date(float(x.time)) in sim_days:
+                continue
             if o <= R.ist_min(float(x.time)) < c:
                 by_day.setdefault(session_date(float(x.time)), []).append(x)
         for d in sorted(k for k in by_day if k < day):
@@ -410,7 +428,7 @@ class LabBooks(StrategyBooks):
         if self._bar.get(inst) == bar:
             return
         try:
-            cs = st.provider.futures_candles_live(600) or []
+            cs = st.provider.futures_candles_live(1500) or []   # a full MCX session is ~870 bars
         except Exception:
             return
         cs = [x for x in cs if int(x.time) + 60 <= now]
@@ -530,7 +548,9 @@ class LabBooks(StrategyBooks):
             self._final(st, item, "SKIPPED", "already holding a position", now)
             return None
         sim = str(settings.data_provider).lower() == "simulated"
-        spot = float(getattr(d, "spot_price", 0) or 0)
+        # the provider's current underlying price, not the board decision's (it is
+        # only rebuilt when the signal changes); freshness is checked just below
+        spot = float(getattr(st.provider, "_spot", 0) or 0) or float(getattr(d, "spot_price", 0) or 0)
         if spot <= 0:
             return "no underlying reference price"
         ua = None
@@ -610,8 +630,14 @@ class LabBooks(StrategyBooks):
 
     def _option_atr(self, st, sym: str, now: float) -> tuple[float | None, str]:
         n = int(POLICY["option_atr_period"])
-        try:
-            a = st._option_atr(sym) if hasattr(st, "_option_atr") else None
+        a = None
+        try:   # the option's own broker candles, with the Lab's fixed period (not vol_atr_period)
+            cs = [c for c in (st.provider.option_candles(sym, limit=n + 30) or [])
+                  if c.high and c.low and c.close and c.high >= c.low and int(c.time) + 60 <= now]
+            if len(cs) >= n + 1:
+                tr = [max(cs[i].high - cs[i].low, abs(cs[i].high - cs[i - 1].close),
+                          abs(cs[i].low - cs[i - 1].close)) for i in range(len(cs) - n, len(cs))]
+                a = sum(tr) / n or None
         except Exception:
             a = None
         if a:

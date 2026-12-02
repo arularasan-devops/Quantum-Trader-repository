@@ -25,7 +25,7 @@ def check(name, ok, info=""):
 IST = timezone(timedelta(hours=5, minutes=30))
 T0 = datetime(2026, 12, 3, 9, 15, tzinfo=IST).timestamp()   # today's 09:15 bar
 NOW = T0 + 5 * 60 + 5                                          # 09:20:05
-spec = NS(lot_size=65, exchange="NSE")
+spec = NS(lot_size=65, exchange="NFO")   # as instruments.py
 L.get_spec = pb.get_spec = sbm.get_spec = sy.get_spec = lambda s: spec
 settings.lab_books_enabled = True
 settings.data_provider = "simulated"
@@ -137,9 +137,15 @@ def chain(bts=None, spread=0.5):
             q(25050, "PE", 140.0, bts), q(25100, "CE", 80.0, bts), q(25100, "PE", 170.0, bts)]
 
 
+def opt_candles(sym, limit=44, atr=4.0, now=None):
+    t_end = (int(now or NOW) // 60) * 60
+    return [Candle(time=t_end - 60 * (20 - i), open=100, high=100 + atr / 2, low=100 - atr / 2, close=100, volume=1)
+            for i in range(20)]
+
+
 st = NS(instrument="NIFTY", _last_market_status="TRENDING", _feed_ready=lambda: True,
-        _feed_health=lambda: NS(underlying_age_sec=1.0), _option_atr=lambda s: 4.0,
-        provider=NS(futures_candles_live=lambda n: cs, _store_key="NIFTY",
+        _feed_health=lambda: NS(underlying_age_sec=1.0),
+        provider=NS(futures_candles_live=lambda n: cs, _store_key="NIFTY", option_candles=opt_candles,
                     nearest_expiry=lambda: datetime(2026, 12, 8).date()))
 d = NS(spot_price=25060.0)
 url = db_url()
@@ -337,7 +343,7 @@ st_u = NS(**{**st.__dict__, "_feed_health": lambda: NS(underlying_age_sec=7.0)})
 lab6 = L.LabBooks(Database(db_url()))
 lab6.on_tick(st_u, d, chain(bts=NOW - 1), NOW)
 check("underlying older than 5 s is not bought", lab6._retry["NIFTY"][0][6] == "underlying quote older than 5 s")
-st_n = NS(**{**st.__dict__, "_option_atr": lambda s: None})
+st_n = NS(**{**st.__dict__, "provider": NS(**{**st.provider.__dict__, "option_candles": lambda s, limit=0: []})})
 lab7 = L.LabBooks(Database(db_url()))
 lab7.on_tick(st_n, d, chain(bts=NOW - 1), NOW)
 sk = lab7.db.query_one("SELECT * FROM jr_book_signals WHERE book = 'L-NIFTY-A2'") or {}
