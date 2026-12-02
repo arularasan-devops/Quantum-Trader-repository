@@ -7,7 +7,7 @@ import BooksCsvDownloads from "./BooksCsvDownloads";
 type OpenPos = { instrument: string; option: string; lots: number; entry: number; mark: number | null; stop: number; floor: number | null; unrealized: number };
 type LabBook = {
   book: string; strategy_id: string; strategy: string; instrument: string; status: string; catalogue_status: string;
-  has_detector: boolean; can_trade: boolean; pending_params: string[]; reason: string;
+  has_detector: boolean; can_trade: boolean; experimental_params: string[]; reason: string; activity?: string;
   avg_win: number | null; avg_loss: number | null; max_consec_losses: number; avg_mfe_pts: number | null; avg_mae_pts: number | null;
   avg_hold_min: number | null; avg_entry_slip_rs: number | null; avg_exit_slip_rs: number | null; loss_beyond_plan_rs: number;
   ce_trades: number; ce_net: number; pe_trades: number; pe_net: number;
@@ -15,7 +15,7 @@ type LabBook = {
   trades: number; wins: number; win_rate: number | null; net_pnl: number; costs: number; profit_factor: number | null;
   expectancy: number | null; max_drawdown: number; signals: number; taken: number; evidence: string; open: OpenPos[];
 };
-type Prov = { name: string; value: string; source: string; strategies?: string; note?: string; approved: boolean };
+type Prov = { name: string; value: string; source: string; strategies?: string; note?: string; experimental: boolean };
 type Shared = { key: string; strategy_id: string; strategy: string; instrument: string; points_to: string };
 type Summary = {
   enabled: boolean; policy: Record<string, unknown>; total_capital: number; books: LabBook[]; shared: Shared[];
@@ -34,14 +34,14 @@ const inr = (v: number | null | undefined) => (v == null ? "—" : `₹${Math.ro
 const pnl = (v: number | null | undefined) => (v == null ? "text-white/50" : v >= 0 ? "text-emerald-400" : "text-rose-400");
 const ts = (v: unknown) => (v ? String(v).replace("T", " ").slice(0, 19) : "—");
 const evCls = (e: string) => (e === "POSITIVE" ? "text-emerald-400" : e === "LOSS-MAKING" ? "text-rose-400" : e === "NEUTRAL" ? "text-white/70" : "text-amber-300");
-const STATUSES = ["ACTIVE PAPER", "WAITING FOR APPROVAL", "WAITING FOR DATA", "BLOCKED"];
+const STATUSES = ["RUNNING", "READY (LAB OFF)", "WAITING FOR DATA", "DETECTOR NOT IMPLEMENTED"];
 const DIMS = ["strategy", "instrument", "side", "trend", "vol_state", "vol_trend", "tod_bucket", "engine_regime"];
 const num = (v: number | null | undefined) => (v == null ? "—" : String(v));
 
 export default function LabBooksBoard() {
   const [sum, setSum] = useState<Summary | null>(null);
   const [inst, setInst] = useState("");
-  const [status, setStatus] = useState("ACTIVE PAPER");
+  const [status, setStatus] = useState("");
   const [sel, setSel] = useState("");
   const [by, setBy] = useState("strategy");
   const [groups, setGroups] = useState<Group[]>([]);
@@ -113,7 +113,7 @@ export default function LabBooksBoard() {
           <span className="text-xs text-white/50">Download</span>
           <BooksCsvDownloads family="lab" books={(sum?.books || []).map((x) => x.book)} />
           <button onClick={() => setShowRules(!showRules)} className="ml-auto text-xs text-white/60 underline">
-            {showRules ? "Hide" : "Show"} rule details and approvals
+            {showRules ? "Hide" : "Show"} rule details and provenance (A your rule · B repo · C experimental)
           </button>
         </div>
         {showRules && sum && (
@@ -125,7 +125,7 @@ export default function LabBooksBoard() {
                   <td className="px-2 py-1 whitespace-nowrap">{p.name}</td><td className="px-2 py-1">{p.value}</td>
                   <td className="px-2 py-1">{p.source === "A" ? "A · your rule" : p.source === "B" ? "B · repo code" : "C · Devin choice"}</td>
                   <td className="px-2 py-1">{p.strategies}</td>
-                  <td className={`px-2 py-1 ${p.approved ? "text-emerald-400" : "text-amber-300"}`}>{p.approved ? "yes" : "awaiting approval"}</td>
+                  <td className={`px-2 py-1 ${p.experimental ? "text-amber-300" : "text-emerald-400"}`}>{p.experimental ? "experimental v1 (Devin)" : p.source === "A" ? "your rule" : "repo code"}</td>
                   <td className="px-2 py-1 text-white/50">{p.note}</td>
                 </tr>
               ))}</tbody>
@@ -161,7 +161,7 @@ export default function LabBooksBoard() {
                 <tr key={r.book} onClick={() => setSel(r.book)} className={`cursor-pointer border-t border-white/5 hover:bg-white/5 ${sel === r.book ? "bg-white/10" : ""}`}>
                   <td className="px-2 py-1 whitespace-nowrap">{r.book}</td>
                   <td className="px-2 py-1" title={r.reason}>{r.strategy}</td>
-                  <td className="px-2 py-1 whitespace-nowrap" title={r.reason}>{r.status}</td>
+                  <td className="px-2 py-1 whitespace-nowrap" title={r.reason}>{r.status}{r.activity ? <div className="text-[10px] text-white/50">{r.activity}</div> : null}</td>
                   <td className="px-2 py-1">{r.has_detector ? "v1" : "—"}</td>
                   <td className="px-2 py-1">{r.trades}</td>
                   <td className="px-2 py-1">{r.win_rate == null ? "—" : `${r.win_rate}%`}</td>
@@ -224,7 +224,7 @@ export default function LabBooksBoard() {
       {b && (
         <div className="card p-4">
           <div className="mb-1 font-bold">{b.book} · {b.strategy}</div>
-          <div className="mb-2 text-xs text-white/50">{b.status} · {b.reason}</div>
+          <div className="mb-2 text-xs text-white/50">{b.status}{b.activity ? ` · ${b.activity}` : ""} · {b.reason}</div>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
             {[["Starting capital", inr(b.capital)], ["Balance", inr(b.balance)], ["Available", inr(b.available)], ["Used margin", inr(b.used_margin)],
               ["Realized (net)", inr(b.realized_pnl)], ["Unrealized", inr(b.unrealized_pnl)], ["Charges", inr(b.costs)], ["Trades", String(b.trades)],

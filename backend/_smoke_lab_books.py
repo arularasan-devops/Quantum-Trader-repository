@@ -52,23 +52,35 @@ check("67 ACTIVE PAPER books have a v1 detector",
       sum(1 for b in lab.books if lab.meta[b.id]["lab_status"] == "ACTIVE PAPER"
           and lab.meta[b.id]["strategy_id"] in R.DETECTORS) == 67)
 settings.lab_approved_params = ""
-check("nothing trades until the Devin-chosen policy details are approved",
-      sum(lab.active(b.id) for b in lab.books) == 0)
-POLICY_C = [n for n, _v, src in L.POLICY_PROVENANCE if src == "C"]
-RULE_C = sorted({p[0] for p in R.PROVENANCE if p[2] == "C"})
-settings.lab_approved_params = ",".join(POLICY_C)
-free = {lab.meta[b.id]["strategy_id"] for b in lab.books if lab.active(b.id)}
-check("only strategies built purely from approved (A) / repo (B) details trade by default",
-      free == {"A1", "A9", "B30", "B31", "CR2"} and sum(lab.active(b.id) for b in lab.books) == 9, free)
+ELIGIBLE = {b.id for b in lab.books if lab.meta[b.id]["lab_status"] in L.BUILDABLE
+            and lab.meta[b.id]["strategy_id"] in R.DETECTORS}
+check("PAPER needs no QT_LAB_APPROVED_PARAMS: every buildable book with a detector can trade",
+      {b.id for b in lab.books if lab.active(b.id)} == ELIGIBLE and len(ELIGIBLE) > 67, len(ELIGIBLE))
+check("approved-params setting has no effect on eligibility",
+      (setattr(settings, "lab_approved_params", "anything") or True)
+      and {b.id for b in lab.books if lab.active(b.id)} == ELIGIBLE)
+settings.lab_approved_params = ""
+check("Lab instruments only NIFTY / SENSEX / CRUDEOIL",
+      {lab.meta[b.id]["instrument"] for b in lab.books} <= L.LAB_INSTRUMENTS)
 st_a2 = lab.effective_status("L-NIFTY-A2")
-check("an unapproved detail keeps the book WAITING FOR APPROVAL with the item named",
-      st_a2[0] == "WAITING FOR APPROVAL" and "session_complete" in st_a2[1], st_a2)
+check("A2 runs with its C detail labelled experimental (not approved)",
+      st_a2[0] == "RUNNING" and "session_complete" in st_a2[1], st_a2)
 check("every C item is listed with the strategies that use it",
-      all(p[3] for p in R.PROVENANCE) and set(R.pending_params("A2")) == {"session_complete"})
-settings.lab_approved_params = ",".join(POLICY_C + RULE_C)
-check("with every item approved, all 67 ACTIVE books can trade", sum(lab.active(b.id) for b in lab.books) == 67)
+      all(p[3] for p in R.PROVENANCE) and "session_complete" in R.experimental_params("A2"))
+check("data-less rows show WAITING FOR DATA",
+      all(lab.effective_status(b.id)[0] == "WAITING FOR DATA" for b in lab.books
+          if lab.meta[b.id]["lab_status"] in ("WAITING FOR DATA", "BLOCKED")))
+nd = [b.id for b in lab.books if lab.meta[b.id]["lab_status"] in L.BUILDABLE
+      and lab.meta[b.id]["strategy_id"] not in R.DETECTORS]
+check("books without a detector say DETECTOR NOT IMPLEMENTED with a reason, never trade",
+      all(lab.effective_status(i)[0] == "DETECTOR NOT IMPLEMENTED" and lab.effective_status(i)[1]
+          and not lab.active(i) for i in nd), len(nd))
 check("idle books never trade", not any(lab.active(b.id) for b in lab.books
-                                         if lab.meta[b.id]["lab_status"] != "ACTIVE PAPER"))
+                                         if lab.meta[b.id]["lab_status"] not in L.BUILDABLE))
+settings.lab_books_enabled = False
+check("Lab switch OFF: status READY (LAB OFF), on_tick does nothing",
+      lab.effective_status("L-NIFTY-A1")[0] == "READY (LAB OFF)")
+settings.lab_books_enabled = True
 
 # ------------------------------------------------------------ pure rules / policy
 check("levels v1: stop 2x ATR clamped 6-12%, targets 3/5/8x", L.levels(100.0, 4.0) == (92.0, 112.0, 120.0, 132.0)

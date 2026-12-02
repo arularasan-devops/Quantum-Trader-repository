@@ -692,9 +692,9 @@ ONCE_PER_DAY = {"A2", "A4", "A5", "A6", "A7", "A8", "CR15", "CR16"}
 
 # ---------------------------------------------------------------- provenance
 # Where every v1 rule detail comes from: A = the catalogue rule the user approved,
-# B = existing repository code, C = an implementation choice by Devin. A strategy whose
-# detector depends on any C item cannot trade until that item is approved
-# (QT_LAB_APPROVED_PARAMS, comma-separated names), so no assumption silently trades.
+# B = existing repository code, C = an implementation choice by Devin. C items run in PAPER
+# as experimental v1 defaults (user decision); they are labelled C everywhere and recorded
+# with the rules version on every signal and trade, never presented as user-approved.
 # (name, value shown, source, strategies, note)
 PROVENANCE = [
     ("or_bars", "15 bars from the session open", "A", "A1 A9 A14 A6", "15-min opening range"),
@@ -765,10 +765,9 @@ def strategy_params(sid: str) -> list[tuple]:
     return [p for p in PROVENANCE if ids & set(p[3].split())]
 
 
-def pending_params(sid: str) -> list[str]:
-    """C-source items this strategy depends on that the user has not approved yet."""
-    ok = approved_params()
-    return [p[0] for p in strategy_params(sid) if p[2] == "C" and p[0] not in ok]
+def experimental_params(sid: str) -> list[str]:
+    """C-source (Devin-chosen) items this strategy runs with as experimental v1 defaults."""
+    return [p[0] for p in strategy_params(sid) if p[2] == "C"]
 
 
 def _apply_overrides() -> str:
@@ -788,5 +787,12 @@ def _apply_overrides() -> str:
     P.update(ov)
     return "v1-x" + hashlib.sha256(json.dumps(ov, sort_keys=True).encode()).hexdigest()[:8]
 
+
+from app.engine import lab_rules_ext as _ext  # noqa: E402  (batch 2 detectors register here)
+
+DETECTORS.update(_ext.EXT_DETECTORS)
+ALIASES.update(_ext.EXT_ALIASES)
+ONCE_PER_DAY |= _ext.EXT_ONCE
+PROVENANCE += _ext.EXT_PROVENANCE
 
 RULES_VERSION = _apply_overrides()

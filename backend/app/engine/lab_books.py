@@ -2,9 +2,11 @@
 instrument (book ids ``L-<INSTRUMENT>-<STRATEGY_ID>``), forward-paper on the live feed.
 
 * Inventory: ``lab_catalogue.csv`` — all 220 catalogue strategies on every instrument
-  they apply to (405 rows). Rows with a book id get a book (265); only ACTIVE PAPER rows
-  with a v1 detector (``lab_rules.DETECTORS``) can trade. WAITING FOR APPROVAL / DATA and
-  BLOCKED books stay visible and idle; DUPLICATE rows point to the row they share.
+  they apply to (405 rows). Rows with a book id get a book (265); every buildable row on
+  NIFTY/SENSEX/CRUDEOIL with an implemented detector (``lab_rules.DETECTORS``) can trade,
+  running Devin-chosen (C) details as experimental v1 defaults. WAITING FOR DATA and
+  DETECTOR NOT IMPLEMENTED books stay visible and idle; DUPLICATE rows point to the row
+  they share.
 * Signals: completed 1-min (and 3-min) underlying bars of the session only.
 * Entry (policy v1): nearest listed strike to the underlying reference price; option
   quote time >= the signal bar close and <= 5 s old; underlying <= 5 s old; bid > 0,
@@ -12,8 +14,8 @@ instrument (book ids ``L-<INSTRUMENT>-<STRATEGY_ID>``), forward-paper on the liv
 * Levels: option ATR(14) from actual option premium bars only (broker option candles,
   else 1-min bars built from live premium quotes); stop 2x ATR clamped to 6-12% of the
   entry (min 0.5), targets 3/5/8x ATR. No ATR -> SKIPPED (no underlying proxy).
-* Size: lots = floor(1% of current book equity / stop risk per lot), capped by the
-  book's own available cash; 0 -> SKIPPED.
+* Size: the most lots whose stop loss plus round-trip charges is <= 1% of current book
+  equity and whose cost plus charges fits the book's available cash; 0 -> SKIPPED.
 * Exits: at the bid only, with the existing Paper Books trail (``paper_books.manage``);
   square-off 15:15 IST NSE/BSE, 23:15 IST CRUDEOIL. No day profit lock.
 
@@ -73,9 +75,29 @@ POLICY_PROVENANCE = [
 ]
 
 
-def pending_policy() -> list[str]:
-    ok = R.approved_params()
-    return [n for n, _v, src in POLICY_PROVENANCE if src == "C" and n not in ok]
+def experimental_policy() -> list[str]:
+    return [n for n, _v, src in POLICY_PROVENANCE if src == "C"]
+
+
+LAB_INSTRUMENTS = {"NIFTY", "SENSEX", "CRUDEOIL"}
+BUILDABLE = {"ACTIVE PAPER", "WAITING FOR APPROVAL"}
+_OPT = "needs a per-contract option series context (premium/IV/Greeks/OI/depth history per strike) the v1 engine does not build yet"
+NOT_IMPLEMENTED = {
+    **{k: _OPT for k in ("F129 F130 F131 F133 F134 F135 F136 F140 F142 F144 F146 F147 F149 D96 "
+                         "CR44 CR45 CR46 CR47 CR49 CR50").split()},
+    **{k: "strike offset of a parent signal; the catalogue names no parent strategy"
+       for k in ("F127", "F128", "CR42", "CR43")},
+    **{k: "expiry-day rule needs the contract expiry date and expiry-day detection (Angel chain has no expiry field in history)"
+       for k in ("F138", "CR48")},
+    **{k: "two-leg long-premium structure; the v1 engine holds one leg per book"
+       for k in ("S1", "S2", "S3", "S6", "S7", "S12")},
+    **{k: "WAITING FOR DATA: needs a scheduled-event calendar feed (none available)"
+       for k in ("S8", "S9", "CR22", "CR35", "CR37", "F132")},
+    "E107": "catalogue defines it as an exit/context rule, not an entry",
+    "E120": "catalogue defines it as a framework (walk-forward parameter choice), not a signal",
+    "F153": "catalogue defines it as an exit method, not an entry",
+    "E125": "needs other instruments' bars in the same context; BANKNIFTY is excluded from the Lab",
+}
 _SQ = {k: _hhmm(v) for k, v in POLICY["squareoff_ist"].items()}
 
 LAB_DDL = [
@@ -276,22 +298,23 @@ class LabBooks(StrategyBooks):
         return float(POLICY["risk_pct"])
 
     def active(self, bid: str) -> bool:
-        """Trades only with an ACTIVE PAPER row, a v1 detector, and every Devin-chosen rule
-        and policy detail it depends on approved (lab_rules.pending_params / pending_policy)."""
+        """PAPER execution needs only a buildable catalogue row on an allowed instrument and
+        an implemented detector. Devin-chosen (C) details run as experimental v1 defaults;
+        they stay labelled C and are never shown as user-approved."""
         r = self.meta.get(bid) or {}
-        sid = r.get("strategy_id")
-        return (r.get("lab_status") == "ACTIVE PAPER" and sid in R.DETECTORS
-                and not R.pending_params(sid) and not pending_policy())
+        return (r.get("lab_status") in BUILDABLE and r.get("instrument") in LAB_INSTRUMENTS
+                and r.get("strategy_id") in R.DETECTORS)
 
     def effective_status(self, bid: str) -> tuple[str, str]:
         r = self.meta[bid]
         sid = r["strategy_id"]
-        if r["lab_status"] != "ACTIVE PAPER":
-            return r["lab_status"], r.get("reason_or_stage") or ""
-        pend = R.pending_params(sid) + pending_policy()
-        if pend:
-            return "WAITING FOR APPROVAL", "v1 detector built; awaiting approval of " + ", ".join(pend)
-        return "ACTIVE PAPER", "v1 detector; all rule details approved"
+        if r["lab_status"] in ("WAITING FOR DATA", "BLOCKED"):
+            return "WAITING FOR DATA", r.get("reason_or_stage") or r.get("required_data") or ""
+        if sid not in R.DETECTORS:
+            return "DETECTOR NOT IMPLEMENTED", NOT_IMPLEMENTED.get(sid, "detector not written yet")
+        exp = R.experimental_params(sid) + experimental_policy()
+        why = "experimental v1 C defaults: " + ", ".join(exp) if exp else "rule details are A/B only"
+        return ("RUNNING" if self._enabled() else "READY (LAB OFF)"), why
 
     @staticmethod
     def _past_cutoff(inst: str, now: float) -> bool:
@@ -729,7 +752,9 @@ class LabBooks(StrategyBooks):
         for r in closed:
             by_book.setdefault(r["book"], []).append(r)
         sigs = {r["book"]: r for r in self.db.query(
-            "SELECT book, COUNT(*) AS n, SUM(CASE WHEN action = 'TAKEN' THEN 1 ELSE 0 END) AS tk "
+            "SELECT book, COUNT(*) AS n, SUM(CASE WHEN action = 'TAKEN' THEN 1 ELSE 0 END) AS tk, "
+            "SUM(CASE WHEN action = 'SKIPPED' AND (reason LIKE '%lot%' OR reason LIKE '%risk%' "
+            "OR reason LIKE '%capital%' OR reason LIKE '%cash%') THEN 1 ELSE 0 END) AS rk "
             f"FROM jr_book_signals WHERE {self.scope_sql} GROUP BY book")}
         rows = []
         with self._lock:
@@ -740,7 +765,7 @@ class LabBooks(StrategyBooks):
                     "book": b.id, "strategy_id": m["strategy_id"], "strategy": m["strategy"],
                     "instrument": m["instrument"], "status": status, "catalogue_status": m["lab_status"],
                     "has_detector": m["strategy_id"] in R.DETECTORS, "can_trade": self.active(b.id),
-                    "pending_params": R.pending_params(m["strategy_id"]), "reason": reason,
+                    "experimental_params": R.experimental_params(m["strategy_id"]), "reason": reason,
                     "capital": b.capital, "balance": round(self.balance(b), 2),
                     "available": round(self.available(b), 2), "used_margin": round(b.deployed(), 2),
                     "realized_pnl": round(self.realized.get(b.id, 0.0), 2),
@@ -752,6 +777,16 @@ class LabBooks(StrategyBooks):
                 }
                 bk = by_book.get(b.id, [])
                 row.update(self.metrics(bk))
+                if not self.active(b.id):
+                    row["activity"] = ""
+                elif row["trades"] >= MIN_EVIDENCE:
+                    row["activity"] = "TRADE EXECUTED"
+                elif int(g.get("tk") or 0) or b.positions:
+                    row["activity"] = "TRADE EXECUTED · INSUFFICIENT EVIDENCE"
+                elif int(g.get("rk") or 0):
+                    row["activity"] = "BLOCKED BY RISK"
+                else:
+                    row["activity"] = "NO SIGNAL"
                 for sd in ("CE", "PE"):
                     mm = self.metrics([r for r in bk if r.get("side") == sd])
                     row[f"{sd.lower()}_trades"], row[f"{sd.lower()}_net"] = mm["trades"], mm["net_pnl"]
@@ -765,10 +800,10 @@ class LabBooks(StrategyBooks):
         return {"enabled": self._enabled(), "policy": POLICY, "rules_version": R.RULES_VERSION,
                 "rule_params": R.P, "min_evidence_trades": MIN_EVIDENCE,
                 "provenance": [{"name": n, "value": v, "source": src, "strategies": u, "note": note,
-                                "approved": src != "C" or n in R.approved_params()}
+                                "experimental": src == "C"}
                                for n, v, src, u, note in R.PROVENANCE],
                 "policy_provenance": [{"name": n, "value": v, "source": src,
-                                       "approved": src != "C" or n in R.approved_params()}
+                                       "experimental": src == "C"}
                                       for n, v, src in POLICY_PROVENANCE],
                 "total_capital": sum(b.capital for b in self.books), "books": rows,
                 "catalogue_counts": counts, "book_status_counts": eff,
