@@ -43,6 +43,7 @@ import JournalBoard from "@/components/JournalBoard";
 import ReportsBoard from "@/components/ReportsBoard";
 import PaperBooksBoard from "@/components/PaperBooksBoard";
 import StrategyBooksBoard from "@/components/StrategyBooksBoard";
+import BooksCsvDownloads from "@/components/BooksCsvDownloads";
 import CommandCenter from "@/components/CommandCenter";
 import QuantumSignal from "@/components/QuantumSignal";
 import TopMovers from "@/components/TopMovers";
@@ -547,6 +548,11 @@ export default function Page() {
       ) : view === "books" ? (
         /* Six parallel PAPER books (5L/10L/15L x FULL/RISK) on the same signals. */
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+          <div className="card p-4 mx-3 mt-3 flex flex-wrap items-center gap-2">
+            <div className="font-bold">Download paper journals</div>
+            <span className="text-xs text-white/50">every paper book · CSV · PostgreSQL</span>
+            <span className="ml-auto"><BooksCsvDownloads family="all" fixedFamily={false} /></span>
+          </div>
           <StrategyBooksBoard />
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
           <PaperBooksBoard />

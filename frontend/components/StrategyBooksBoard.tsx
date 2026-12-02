@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
+import BooksCsvDownloads from "./BooksCsvDownloads";
 
 type OpenPos = { instrument: string; option: string; lots: number; entry: number; mark: number | null; stop: number; unrealized: number };
 type BookRow = {
@@ -69,6 +70,10 @@ export default function StrategyBooksBoard({ api = "/api/strategy-books", title 
               {" "}· {sum.books.length} books, {inr(sum.books[0]?.capital)} each, never shared · total {inr(sum.total_capital)} · risk {sum.risk_pct}% of capital per trade
             </div>
           )}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-white/50">Download</span>
+          <BooksCsvDownloads family={api.includes("syed") ? "syed" : "strategy"} books={(sum?.books || []).map((x) => x.book)} />
         </div>
         {err && <div className="mt-2 text-xs text-rose-400">{err}</div>}
         <div className="mt-3 flex flex-wrap gap-1">

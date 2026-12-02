@@ -228,5 +228,28 @@ check("OFF: nothing recorded", SB.db.query_one("SELECT COUNT(*) n FROM jr_book_t
 src = open(sbm.__file__).read()
 check("no broker/order code in strategy_books",
       not any(w in src for w in ("place_order", "smartapi", "SmartConnect", "def sell", ".buy(")))
+import asyncio  # noqa: E402
+import app.engine.strategy_books as _sbm  # noqa: E402
+from app import main as _main  # noqa: E402
+_sbm._books = SB
+
+
+def _csv(**kw):
+    r = asyncio.run(_main.books_export_csv(**{"kind": "trades", "family": "all", "book": None,
+                                               "since": None, "until": None, **kw}))
+    return r.body.decode().strip().splitlines()
+
+
+tr, sg, dy = _csv(), _csv(kind="signals", family="strategy"), _csv(kind="daily", family="strategy")
+check("CSV export: trades/signals/daily with header + rows",
+      len(tr) > 1 and "trade_id" in tr[0] and len(sg) > 1 and "action" in sg[0] and len(dy) > 1 and "net_pnl" in dy[0])
+check("CSV export: book filter", all("S-GAPUP" in ln for ln in _csv(book="S-GAPUP")[1:]) and len(_csv(book="S-GAPUP")) > 1)
+check("CSV export: date range excludes everything after", len(_csv(until=1.0)) == 1 and len(_csv(kind="daily", until=1.0)) == 1)
+check("CSV export: Syed family excludes S- rows", all("S-" not in ln for ln in _csv(family="syed")[1:]))
+try:
+    asyncio.run(_main.books_export_csv(kind="x", family="all", book=None, since=None, until=None))
+    check("CSV export: bad kind rejected", False)
+except Exception as e:  # noqa: BLE001
+    check("CSV export: bad kind rejected", getattr(e, "status_code", 0) == 400)
 print("ALL STRATEGY BOOK CHECKS PASSED" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

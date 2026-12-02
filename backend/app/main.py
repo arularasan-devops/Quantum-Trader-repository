@@ -2109,6 +2109,47 @@ async def syed_books_signals(book: str | None = None, limit: int = 200) -> dict:
     return {"rows": syed_books.books().signals(book, limit)}
 
 
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-')",
+                 "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'"}
+
+
+@app.get("/api/books/export.csv")
+async def books_export_csv(kind: str = "trades", family: str = "all", book: str | None = None,
+                           since: float | None = None, until: float | None = None) -> PlainTextResponse:
+    """Every paper ledger (Paper / Strategy / Syed books) as CSV, read-only.
+    kind: trades | signals | daily; family: all | paper | strategy | syed; since/until: epoch s, until exclusive."""
+    import csv
+    import io
+
+    from app.engine import strategy_books
+    from app.journal.store import session_date
+
+    if kind not in ("trades", "signals", "daily") or family not in BOOK_FAMILIES:
+        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed")
+    table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
+                         "signals": ("jr_book_signals", "ts", "ts, book"),
+                         "daily": ("jr_book_daily", "day", "day, book")}[kind]
+    where, args = [BOOK_FAMILIES[family]], []
+    if book:
+        where.append("book = ?")
+        args.append(book)
+    for v, op in ((since, ">="), (until, "<")):
+        if v is not None:
+            where.append(f"{col} {op} ?")
+            args.append(session_date(float(v)) if kind == "daily" else float(v))
+    rows = strategy_books.books().db.query(
+        f"SELECT * FROM {table} WHERE {' AND '.join(where)} ORDER BY {order}", tuple(args))
+    buf = io.StringIO()
+    cols = list(rows[0].keys()) if rows else ["book"]
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        w.writerow(r)
+    name = "_".join(x for x in (family, (book or "").replace("/", "-"), kind) if x)
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="books_{name}.csv"'})
+
+
 @app.get("/api/paper-books/trades.csv")
 async def paper_books_trades_csv(book: str | None = None, status: str | None = None,
                                  since: float | None = None,
