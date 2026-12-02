@@ -2061,6 +2061,95 @@ async def strategy_books_trades(book: str | None = None, status: str | None = No
                                          max(1, min(page_size, 1000)), since, until)
 
 
+@app.get("/api/strategy-books/daily")
+async def strategy_books_daily(book: str | None = None, days: int = 60) -> dict:
+    """Per-book daily report rows (jr_book_daily)."""
+    from app.engine import strategy_books
+
+    return {"rows": strategy_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/strategy-books/signals")
+async def strategy_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    """Signal journal: every signal a strategy book saw, taken or skipped with the reason."""
+    from app.engine import strategy_books
+
+    return {"rows": strategy_books.books().signals(book, limit)}
+
+
+@app.get("/api/syed-books")
+async def syed_books_summary() -> dict:
+    """PAPER Syed Lab books (ledger only, no orders; NIFTY/SENSEX by default)."""
+    from app.engine import syed_books
+
+    return syed_books.books().summary()
+
+
+@app.get("/api/syed-books/trades")
+async def syed_books_trades(book: str | None = None, status: str | None = None,
+                            page: int = 1, page_size: int = 200,
+                            since: float | None = None, until: float | None = None) -> dict:
+    from app.engine import syed_books
+
+    return syed_books.books().trades(book, status, max(1, page),
+                                     max(1, min(page_size, 1000)), since, until)
+
+
+@app.get("/api/syed-books/daily")
+async def syed_books_daily(book: str | None = None, days: int = 60) -> dict:
+    from app.engine import syed_books
+
+    return {"rows": syed_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/syed-books/signals")
+async def syed_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    from app.engine import syed_books
+
+    return {"rows": syed_books.books().signals(book, limit)}
+
+
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-')",
+                 "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'"}
+
+
+@app.get("/api/books/export.csv")
+async def books_export_csv(kind: str = "trades", family: str = "all", book: str | None = None,
+                           since: float | None = None, until: float | None = None) -> PlainTextResponse:
+    """Every paper ledger (Paper / Strategy / Syed books) as CSV, read-only.
+    kind: trades | signals | daily; family: all | paper | strategy | syed; since/until: epoch s, until exclusive."""
+    import csv
+    import io
+
+    from app.engine import strategy_books
+    from app.journal.store import session_date
+
+    if kind not in ("trades", "signals", "daily") or family not in BOOK_FAMILIES:
+        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed")
+    table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
+                         "signals": ("jr_book_signals", "ts", "ts, book"),
+                         "daily": ("jr_book_daily", "day", "day, book")}[kind]
+    where, args = [BOOK_FAMILIES[family]], []
+    if book:
+        where.append("book = ?")
+        args.append(book)
+    for v, op in ((since, ">="), (until, "<")):
+        if v is not None:
+            where.append(f"{col} {op} ?")
+            args.append(session_date(float(v)) if kind == "daily" else float(v))
+    rows = strategy_books.books().db.query(
+        f"SELECT * FROM {table} WHERE {' AND '.join(where)} ORDER BY {order}", tuple(args))
+    buf = io.StringIO()
+    cols = list(rows[0].keys()) if rows else ["book"]
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        w.writerow(r)
+    name = "_".join(x for x in (family, (book or "").replace("/", "-"), kind) if x)
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="books_{name}.csv"'})
+
+
 @app.get("/api/paper-books/trades.csv")
 async def paper_books_trades_csv(book: str | None = None, status: str | None = None,
                                  since: float | None = None,

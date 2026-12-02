@@ -886,6 +886,14 @@ class Settings(BaseSettings):
     strategy_books_enabled: bool = False
     strategy_books_capital: float = 250000.0
     strategy_books_risk_pct: float = 1.0
+    # PAPER Syed Lab books (engine/syed_books.py): PDH/PDL, pivots, gap + opening range,
+    # EMA20/MA200 + VWAP retest, Donchian reversal. Own Y-* books, capital, journal and
+    # board; ledger only, no orders. Off unless QT_SYED_BOOKS_ENABLED=true.
+    syed_books_enabled: bool = False
+    syed_books_instruments: str = "NIFTY,SENSEX"
+    syed_books_capital: float = 250000.0
+    syed_books_risk_pct: float = 1.0
+    syed_gap_min_pct: float = 0.25
     # v3.5.35: SELL research book — margin blocked per short lot, % of strike x lot size.
     paper_sell_margin_pct: float = 15.0
     # Paper Books also listed in the Journal's Paper tab while the stack trades
