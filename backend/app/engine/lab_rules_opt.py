@@ -60,7 +60,10 @@ class OptS:
             return np.where((self.bid > 0) & (self.ask >= self.bid), (self.ask - self.bid) / mid * 100.0, np.nan)
 
     def vwap(self) -> np.ndarray | None:
-        dv = np.nan_to_num(self.dvol(), nan=0.0)
+        raw = self.dvol()
+        if len(raw) < 2 or not np.isfinite(raw[1:]).all():
+            return None   # bars without published volume (e.g. restored after a restart): no VWAP
+        dv = np.nan_to_num(raw, nan=0.0)
         tp = (self.h + self.l + self.c) / 3.0
         cv = np.cumsum(dv)
         if cv[-1] <= 0:
@@ -136,11 +139,16 @@ def f136_oi_shift(x: Ctx):
     hist = (getattr(x, "opt", None) or {}).get("oi_max") or []
     if len(hist) < int(P["f136_skip_min"]) + 2:
         return None
-    (m0, ce0, pe0), (m1, ce1, pe1) = hist[-2], hist[-1]
+    a, b = hist[-2], hist[-1]
+    (m0, ce0, pe0), (m1, ce1, pe1) = a[:3], b[:3]
     if m1 != m0 + 1 or None in (ce0, pe0, ce1, pe1):
         return None
-    up = pe1 > pe0      # largest put OI (support) moved up
-    dn = ce1 < ce0      # largest call OI (resistance) moved down
+    if len(a) > 3 and len(b) > 3:   # a strike entering/leaving the ranked window is not a shift
+        same = lambda k0, k1, s0, s1: k1 in s0 and k0 in s1  # noqa: E731
+        up = pe1 > pe0 and same(pe0, pe1, a[4], b[4])
+        dn = ce1 < ce0 and same(ce0, ce1, a[3], b[3])
+    else:
+        up, dn = pe1 > pe0, ce1 < ce0   # largest put OI moved up / largest call OI moved down
     if up and not dn:
         return "CE"
     if dn and not up:
@@ -224,6 +232,8 @@ def f144_delta_lag(x: Ctx):
     a = _atr(x.today)
     if a is None or len(x.today) < k + 1:
         return None
+    if x.today.t[-1] - x.today.t[-1 - k] != 60 * k:
+        return None   # a missing underlying minute: the windows would not match
     du = x.today.c[-1] - x.today.c[-1 - k]
     if abs(du) < P["f144_move_atr"] * a:
         return None
@@ -248,7 +258,9 @@ def f146_iv_below_rv(x: Ctx):
     s = _s(x, side, 1)
     if s is None or not np.isfinite(s.iv[-1]) or s.iv[-1] <= 0:
         return None
-    r = np.diff(np.log(c[-(n + 1):]))
+    r = np.diff(np.log(c[-(n + 1):]))[np.diff(b.t[-(n + 1):]) <= 60]   # 1-minute returns only
+    if len(r) < n // 2:
+        return None
     per_day = 870 if x.exchange == "MCX" else 375
     rv = float(np.std(r, ddof=1)) * np.sqrt(per_day * 252)
     return side if s.iv[-1] <= rv else None

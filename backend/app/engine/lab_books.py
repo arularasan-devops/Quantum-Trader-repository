@@ -276,6 +276,7 @@ class LabBooks(StrategyBooks):
         self.realized: dict[str, float] = {}
         self._bar: dict[str, int] = {}
         self._retry: dict[str, list] = {}
+        self._pin: dict[tuple, str] = {}   # (book, bar, side) -> contract an option-series signal tested
         self._seen: set[str] = set()
         self._once: set[tuple] = set()
         self._prem = PremiumBars()
@@ -406,7 +407,8 @@ class LabBooks(StrategyBooks):
             done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
             mx = int((now if sim else float(bts)) // 60)
             ox = self._ox.setdefault(q.symbol, {})
-            ox[mx] = tuple(_f(getattr(q, k, None)) for k in _OX)
+            if mx == int(now // 60):   # IV/Greeks use the current underlying: never backdate them
+                ox[mx] = tuple(_f(getattr(q, k, None)) for k in _OX)
             if len(ox) > 50:
                 for k in sorted(ox)[:-45]:
                     del ox[k]
@@ -484,7 +486,7 @@ class LabBooks(StrategyBooks):
         lst = self._oimax.setdefault((inst, day), [])
         if not lst or lst[-1][0] != m:
             lst.append((m, max(ce, key=lambda k: ce[k].oi) if ce else None,
-                        max(pe, key=lambda k: pe[k].oi) if pe else None))
+                        max(pe, key=lambda k: pe[k].oi) if pe else None, frozenset(ce), frozenset(pe)))
             del lst[:-60]
         self._oimax = {k: v for k, v in self._oimax.items() if k[0] != inst or k[1] == day}
         out["oi_max"] = lst
@@ -494,6 +496,7 @@ class LabBooks(StrategyBooks):
             if spot <= 0 or not qs:
                 continue
             sym = min(qs, key=lambda x: (abs(float(x.strike) - spot), float(x.strike))).symbol
+            out[side + "_sym"] = sym
             bars = list(self._prem.done.get(sym) or [])
             if not bars or bars[-1][0] != m:
                 continue
@@ -577,6 +580,9 @@ class LabBooks(StrategyBooks):
                 self._once.add((bid, day))
             mkt = mkt or self._market(ctx, st, now)
             item = [bid, sid, side, bar, bar + 60, mkt, ""]
+            pin = (ctx.opt or {}).get(side + "_sym") if sid in R.OPT_NEEDED else None
+            if pin:
+                self._pin[(bid, bar, side)] = pin
             r = self._try(st, d, quotes, item, now)
             if r:
                 item[6] = r
@@ -605,6 +611,7 @@ class LabBooks(StrategyBooks):
         return stable_id("lab", bid, int(bar), side)
 
     def _final(self, st, item, action: str, why: str, now: float, q=None, stop=None, t1=None) -> None:
+        self._pin.pop((item[0], item[3], item[2]), None)
         """One journal row per signal (idempotent id), plus its market-condition record."""
         bid, sid, side, bar, _t, mkt, _r = item
         sig = self._sig_id(item)
@@ -660,6 +667,11 @@ class LabBooks(StrategyBooks):
         if not sim and (ua is None or ua > POLICY["max_underlying_age_sec"]):
             return "underlying quote older than 5 s"
         side_q = [q for q in quotes.values() if q.option_type.value == side and q.strike]
+        pin = self._pin.get((item[0], item[3], side))
+        if pin:   # an option-series signal buys only the contract whose series fired
+            side_q = [q for q in side_q if q.symbol == pin]
+            if not side_q:
+                return "signal contract no longer quoted"
         if not side_q:
             return "no listed strike quoted"
         q = min(side_q, key=lambda x: (abs(float(x.strike) - spot), float(x.strike)))

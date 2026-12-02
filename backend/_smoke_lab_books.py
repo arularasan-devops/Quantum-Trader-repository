@@ -494,6 +494,14 @@ o134[-1] = 112.0
 check("F134 premium pullback to VWAP holding 50% of the leg", O.f134_premium_pullback(octx(oseries(c=c134, h=h134, l=l134, o=o134))) == "CE")
 oim = [(1000 + i, 25100.0, 24900.0) for i in range(17)] + [(1017, 25100.0, 24950.0)]
 check("F136 put-OI strike moves up -> CE", O.f136_oi_shift(octx(oi_max=oim)) == "CE")
+ws0, ws1 = frozenset([24850.0, 24900.0, 24950.0]), frozenset([24900.0, 24950.0, 25000.0])
+oiw = [(1000 + i, 25100.0, 24900.0, ws0, ws0) for i in range(17)] + [(1017, 25100.0, 24950.0, ws0, ws0)]
+check("F136 put-OI winner moves up inside the same ranked strikes -> CE", O.f136_oi_shift(octx(oi_max=oiw)) == "CE")
+oiw2 = [(1000 + i, 25100.0, 24850.0, ws0, ws0) for i in range(17)] + [(1017, 25100.0, 25000.0, ws1, ws1)]
+check("F136 a window move (new strike ranked) is not a shift", O.f136_oi_shift(octx(oi_max=oiw2)) is None)
+nv = oseries(c=c140)
+nv.vol[:20] = np_.nan
+check("premium VWAP is withheld when some bars have no published volume", nv.vwap() is None)
 check("F136 a gap in the OI minutes is no signal", O.f136_oi_shift(octx(oi_max=oim[:-1] + [(1019, 25100.0, 24950.0)])) is None)
 up = np_.r_[np_.full(39, 25000.0), 25030.0]
 t13 = T0 + (780 - 555) * 60
