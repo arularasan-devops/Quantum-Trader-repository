@@ -43,8 +43,14 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
       <span className="text-xs text-white/40">to</span>
       <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={input} title="To date (inclusive)" />
       <a href={url("trades")} target="_blank" rel="noreferrer" className={link}>Trades CSV</a>
-      <a href={url("signals")} target="_blank" rel="noreferrer" className={link}>Signals CSV</a>
-      <a href={url("daily")} target="_blank" rel="noreferrer" className={link}>Daily CSV</a>
+      {fam === "paper" ? (
+        <span className="text-xs text-white/40">Paper Books keep trades only (no signal journal / daily report)</span>
+      ) : (
+        <>
+          <a href={url("signals")} target="_blank" rel="noreferrer" className={link}>Signals CSV</a>
+          <a href={url("daily")} target="_blank" rel="noreferrer" className={link}>Daily CSV</a>
+        </>
+      )}
     </span>
   );
 }
