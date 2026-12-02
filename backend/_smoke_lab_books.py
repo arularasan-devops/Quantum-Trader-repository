@@ -332,6 +332,15 @@ cb = lst2._prem.cur.get("N25050CE") or []
 cb_done = list(lst2._prem.done.get("N25050CE") or [])
 check("a cached quote counts once, in the minute of its quote time", cb_done and cb_done[-1][0] == m0 // 60
       and cb_done[-1][5] == 1 and cb and cb[0] == m0 // 60 + 1 and cb[5] == 1, (cb_done, cb))
+lst3 = L.LabBooks(Database(db_url()))
+lst3._premium_bars([q(25050, "CE", 100.0, m0 + 50)], m0 + 51)
+lst3._premium_bars([q(25050, "CE", 102.0, m0 + 58)], m0 + 61)
+ox0 = dict(lst3._ox.get("N25050CE", {})).get(m0 // 60)
+check("a late quote that closes the bar sets its book, keeps the minute's IV/volume", ox0 and ox0[0] == 12.0
+      and ox0[4] == 101.5 and ox0[5] == 102.0, ox0)
+lst3._premium_bars([q(25050, "CE", 103.0, m0 + 59)], m0 + 62)
+check("a quote for an already-finished bar changes none of its fields",
+      lst3._ox["N25050CE"][m0 // 60] == ox0 and lst3._prem.done["N25050CE"][-1][4] == 102.0)
 settings.data_provider = "simulated"
 
 closed_v1 = len(lb._closed())

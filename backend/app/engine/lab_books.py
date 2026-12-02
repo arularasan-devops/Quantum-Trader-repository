@@ -404,13 +404,20 @@ class LabBooks(StrategyBooks):
                 if self._prem_seen.get(q.symbol) == float(bts):
                     continue   # the same cached quote is counted once, in the bar it arrived
                 self._prem_seen[q.symbol] = float(bts)
-            done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
             mx = int((now if sim else float(bts)) // 60)
+            cur = self._prem.cur.get(q.symbol)
+            was_open = cur is not None and cur[0] == mx
+            done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
             ox = self._ox.setdefault(q.symbol, {})
-            vals = [_f(getattr(q, k, None)) for k in _OX]
-            if mx != int(now // 60):   # IV/Greeks use the current underlying: never backdate them
-                vals[0] = vals[1] = float("nan")
-            ox[mx] = tuple(vals)       # the quote's own bid/ask/sizes/OI/volume: last fresh one of its minute
+            vals = tuple(_f(getattr(q, k, None)) for k in _OX)
+            if mx == int(now // 60):
+                ox[mx] = vals
+            elif was_open:
+                # read after its minute closed: IV/Greeks (current underlying) and volume/OI
+                # (refreshed by the cache) may be post-close, so keep the minute's earlier
+                # samples; only the book that set this bar's close is taken
+                old = ox.get(mx, (float("nan"),) * len(_OX))
+                ox[mx] = old[:4] + vals[4:]
             if len(ox) > 50:
                 for k in sorted(ox)[:-45]:
                     del ox[k]
