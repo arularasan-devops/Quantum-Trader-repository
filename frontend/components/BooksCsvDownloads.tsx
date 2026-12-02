@@ -5,7 +5,7 @@ import { API_BASE } from "@/lib/api";
 // From/To dates (local days, To inclusive) + book filter + one CSV link per
 // paper record: trades (buys/exits), signal journal, daily report.
 export default function BooksCsvDownloads({ family, books, fixedFamily = true }: {
-  family: "all" | "paper" | "strategy" | "syed"; books?: string[]; fixedFamily?: boolean;
+  family: "all" | "paper" | "strategy" | "syed" | "lab"; books?: string[]; fixedFamily?: boolean;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -26,10 +26,11 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
     <span className="inline-flex items-center gap-1.5 flex-wrap">
       {!fixedFamily && (
         <select value={fam} onChange={(e) => { setFam(e.target.value as typeof family); setBook(""); }} className={input}>
-          <option value="all">All paper books</option>
+          <option value="all">All paper books (incl. Option Lab)</option>
           <option value="paper">Paper Books</option>
           <option value="strategy">Strategy Books</option>
           <option value="syed">Syed Lab</option>
+          <option value="lab">Option Lab</option>
         </select>
       )}
       {books && books.length > 0 && (

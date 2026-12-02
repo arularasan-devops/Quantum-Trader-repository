@@ -1,0 +1,406 @@
+key,strategy_id,strategy,instrument,lab_status,book_id,start_capital,reason_or_stage,required_data,rule
+A1:NIFTY,A1,Opening Range Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-A1,250000,stage 1,"U,O",15-min opening range; 1m close beyond OR high (CE) / low (PE) with volume >= 1.5x 20-bar avg
+A1:SENSEX,A1,Opening Range Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-A1,250000,stage 1,"U,O",15-min opening range; 1m close beyond OR high (CE) / low (PE) with volume >= 1.5x 20-bar avg
+A2:NIFTY,A2,Opening Drive,NIFTY,ACTIVE PAPER,L-NIFTY-A2,250000,stage 1,"U,O","First 5 min move >= 0.6x daily ATR in one direction, no retrace > 30%, enter at 09:20 close in drive direction"
+A2:SENSEX,A2,Opening Drive,SENSEX,ACTIVE PAPER,L-SENSEX-A2,250000,stage 1,"U,O","First 5 min move >= 0.6x daily ATR in one direction, no retrace > 30%, enter at 09:20 close in drive direction"
+A3:NIFTY,A3,Opening Drive Pullback,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A3,250000,stage 2 after rule/threshold approval,"U,O","After A2 drive, first pullback to VWAP/EMA9 holding 50% of drive, enter on break of pullback bar"
+A3:SENSEX,A3,Opening Drive Pullback,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A3,250000,stage 2 after rule/threshold approval,"U,O","After A2 drive, first pullback to VWAP/EMA9 holding 50% of drive, enter on break of pullback bar"
+A4:NIFTY,A4,Gap Up Continuation,NIFTY,ACTIVE PAPER,L-NIFTY-A4,250000,stage 1,"U,P,O",Gap >= 0.3% above prev close; first 5m candle bullish and holds above prev high; CE on break of 5m high
+A4:SENSEX,A4,Gap Up Continuation,SENSEX,ACTIVE PAPER,L-SENSEX-A4,250000,stage 1,"U,P,O",Gap >= 0.3% above prev close; first 5m candle bullish and holds above prev high; CE on break of 5m high
+A5:NIFTY,A5,Gap Down Continuation,NIFTY,ACTIVE PAPER,L-NIFTY-A5,250000,stage 1,"U,P,O",Mirror of A4 for PE
+A5:SENSEX,A5,Gap Down Continuation,SENSEX,ACTIVE PAPER,L-SENSEX-A5,250000,stage 1,"U,P,O",Mirror of A4 for PE
+A6:NIFTY,A6,Gap Fill,NIFTY,ACTIVE PAPER,L-NIFTY-A6,250000,stage 1,"U,P,O",Gap >= 0.3% fails to extend in 15 min; enter toward prev close on break of OR in fill direction; target prev close
+A6:SENSEX,A6,Gap Fill,SENSEX,ACTIVE PAPER,L-SENSEX-A6,250000,stage 1,"U,P,O",Gap >= 0.3% fails to extend in 15 min; enter toward prev close on break of OR in fill direction; target prev close
+A7:NIFTY,A7,Gap Reversal,NIFTY,ACTIVE PAPER,L-NIFTY-A7,250000,stage 1,"U,P,O","Gap open, price crosses back through open and closes beyond prev close side; enter in reversal direction"
+A7:SENSEX,A7,Gap Reversal,SENSEX,ACTIVE PAPER,L-SENSEX-A7,250000,stage 1,"U,P,O","Gap open, price crosses back through open and closes beyond prev close side; enter in reversal direction"
+A8:NIFTY,A8,First Pullback,NIFTY,ACTIVE PAPER,L-NIFTY-A8,250000,stage 1,"U,O",First 3-bar pullback after a new day high/low that holds EMA20; enter on break of pullback high/low
+A8:SENSEX,A8,First Pullback,SENSEX,ACTIVE PAPER,L-SENSEX-A8,250000,stage 1,"U,O",First 3-bar pullback after a new day high/low that holds EMA20; enter on break of pullback high/low
+A9:NIFTY,A9,Opening Range Failed Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-A9,250000,stage 1,"U,O",Close beyond OR then close back inside within 3 bars; enter opposite side
+A9:SENSEX,A9,Opening Range Failed Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-A9,250000,stage 1,"U,O",Close beyond OR then close back inside within 3 bars; enter opposite side
+A10:NIFTY,A10,Opening Volatility Expansion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A10,250000,stage 2 after rule/threshold approval,"U,O",First-15m range >= 1.5x 20-day avg first-15m range; trade break of range in expansion direction
+A10:SENSEX,A10,Opening Volatility Expansion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A10,250000,stage 2 after rule/threshold approval,"U,O",First-15m range >= 1.5x 20-day avg first-15m range; trade break of range in expansion direction
+A11:NIFTY,A11,Opening Auction Imbalance Reaction,NIFTY,BLOCKED,L-NIFTY-A11,250000,data Angel cannot provide,"D,U",Needs pre-open auction order book (not captured)
+A11:SENSEX,A11,Opening Auction Imbalance Reaction,SENSEX,BLOCKED,L-SENSEX-A11,250000,data Angel cannot provide,"D,U",Needs pre-open auction order book (not captured)
+A12:NIFTY,A12,Opening Momentum Acceleration,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A12,250000,stage 2 after rule/threshold approval,"U,O",Consecutive 1m bars with rising body and volume in first 30 min (3 bars)
+A12:SENSEX,A12,Opening Momentum Acceleration,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A12,250000,stage 2 after rule/threshold approval,"U,O",Consecutive 1m bars with rising body and volume in first 30 min (3 bars)
+A13:NIFTY,A13,Opening Rejection Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A13,250000,stage 2 after rule/threshold approval,"U,O",First 15m wick >= 60% of range at day extreme; enter opposite on break of wick bar
+A13:SENSEX,A13,Opening Rejection Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A13,250000,stage 2 after rule/threshold approval,"U,O",First 15m wick >= 60% of range at day extreme; enter opposite on break of wick bar
+A14:NIFTY,A14,Opening Range Retest,NIFTY,ACTIVE PAPER,L-NIFTY-A14,250000,stage 1,"U,O","After A1 breakout, retest of OR edge within 0.1x ATR that holds; enter on retest bar break"
+A14:SENSEX,A14,Opening Range Retest,SENSEX,ACTIVE PAPER,L-SENSEX-A14,250000,stage 1,"U,O","After A1 breakout, retest of OR edge within 0.1x ATR that holds; enter on retest bar break"
+A15:NIFTY,A15,Opening Range Compression Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A15,250000,stage 2 after rule/threshold approval,"U,O",OR width < 0.5x 20-day avg OR width; trade the break
+A15:SENSEX,A15,Opening Range Compression Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A15,250000,stage 2 after rule/threshold approval,"U,O",OR width < 0.5x 20-day avg OR width; trade the break
+A16:NIFTY,A16,Initial Balance Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-A16,250000,stage 1,"U,O",Initial balance = first 60 min range; 1m close beyond IB with volume confirmation
+A16:SENSEX,A16,Initial Balance Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-A16,250000,stage 1,"U,O",Initial balance = first 60 min range; 1m close beyond IB with volume confirmation
+A17:NIFTY,A17,First Hour Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A16 (IB = first hour),"U,O",Same as A16 (IB = first hour)
+A17:SENSEX,A17,First Hour Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A16 (IB = first hour),"U,O",Same as A16 (IB = first hour)
+A18:NIFTY,A18,First Hour Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-A18,250000,stage 2 after rule/threshold approval,"U,O",IB extreme sweep then close back inside IB; enter toward IB mid
+A18:SENSEX,A18,First Hour Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-A18,250000,stage 2 after rule/threshold approval,"U,O",IB extreme sweep then close back inside IB; enter toward IB mid
+A19:NIFTY,A19,Overnight Gap Continuation,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A4/A5,"U,P,O",Same as A4/A5
+A19:SENSEX,A19,Overnight Gap Continuation,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A4/A5,"U,P,O",Same as A4/A5
+A20:NIFTY,A20,Overnight Gap Rejection,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A7,"U,P,O",Same as A7
+A20:SENSEX,A20,Overnight Gap Rejection,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A7,"U,P,O",Same as A7
+B21:NIFTY,B21,HH-HL Continuation,NIFTY,ACTIVE PAPER,L-NIFTY-B21,250000,stage 1,"U,O","swing_points(3,3) shows HH and HL; enter CE on break of last lower-high after HL"
+B21:SENSEX,B21,HH-HL Continuation,SENSEX,ACTIVE PAPER,L-SENSEX-B21,250000,stage 1,"U,O","swing_points(3,3) shows HH and HL; enter CE on break of last lower-high after HL"
+B22:NIFTY,B22,LH-LL Continuation,NIFTY,ACTIVE PAPER,L-NIFTY-B22,250000,stage 1,"U,O",Mirror of B21 for PE
+B22:SENSEX,B22,LH-LL Continuation,SENSEX,ACTIVE PAPER,L-SENSEX-B22,250000,stage 1,"U,O",Mirror of B21 for PE
+B23:NIFTY,B23,Swing High Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-B23,250000,stage 1,"U,O","Close above last confirmed swing high (3,3) with volume >= 1.5x"
+B23:SENSEX,B23,Swing High Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-B23,250000,stage 1,"U,O","Close above last confirmed swing high (3,3) with volume >= 1.5x"
+B24:NIFTY,B24,Swing Low Breakdown,NIFTY,ACTIVE PAPER,L-NIFTY-B24,250000,stage 1,"U,O","Close below last confirmed swing low (3,3) with volume >= 1.5x"
+B24:SENSEX,B24,Swing Low Breakdown,SENSEX,ACTIVE PAPER,L-SENSEX-B24,250000,stage 1,"U,O","Close below last confirmed swing low (3,3) with volume >= 1.5x"
+B25:NIFTY,B25,Breakout Retest,NIFTY,ACTIVE PAPER,L-NIFTY-B25,250000,stage 1,"U,O","After B23/B24 break, retest of broken level within 0.15x ATR and close back in break direction"
+B25:SENSEX,B25,Breakout Retest,SENSEX,ACTIVE PAPER,L-SENSEX-B25,250000,stage 1,"U,O","After B23/B24 break, retest of broken level within 0.15x ATR and close back in break direction"
+B26:NIFTY,B26,Support Rejection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B26,250000,stage 2 after rule/threshold approval,"U,O","Touch of support (swing low cluster) with lower wick >= 50% bar range, close green"
+B26:SENSEX,B26,Support Rejection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B26,250000,stage 2 after rule/threshold approval,"U,O","Touch of support (swing low cluster) with lower wick >= 50% bar range, close green"
+B27:NIFTY,B27,Resistance Rejection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B27,250000,stage 2 after rule/threshold approval,"U,O",Mirror of B26
+B27:SENSEX,B27,Resistance Rejection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B27,250000,stage 2 after rule/threshold approval,"U,O",Mirror of B26
+B28:NIFTY,B28,Supply-Demand Zone Reaction,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B28,250000,stage 2 after rule/threshold approval,"U,O","Zone = base (>=2 small bars) before an impulse >= 1.5x ATR; first return to zone, enter on rejection bar"
+B28:SENSEX,B28,Supply-Demand Zone Reaction,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B28,250000,stage 2 after rule/threshold approval,"U,O","Zone = base (>=2 small bars) before an impulse >= 1.5x ATR; first return to zone, enter on rejection bar"
+B29:NIFTY,B29,Base Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing BASE_BREAKOUT strategy book,"U,O",Existing BASE_BREAKOUT strategy book
+B29:SENSEX,B29,Base Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing BASE_BREAKOUT strategy book,"U,O",Existing BASE_BREAKOUT strategy book
+B30:NIFTY,B30,Base Breakdown,NIFTY,ACTIVE PAPER,L-NIFTY-B30,250000,stage 1,"U,O",Mirror of base breakout for PE
+B30:SENSEX,B30,Base Breakdown,SENSEX,ACTIVE PAPER,L-SENSEX-B30,250000,stage 1,"U,O",Mirror of base breakout for PE
+B31:NIFTY,B31,Inside Bar Expansion,NIFTY,ACTIVE PAPER,L-NIFTY-B31,250000,stage 1,"U,O",3m inside bar; enter on close beyond mother bar high/low
+B31:SENSEX,B31,Inside Bar Expansion,SENSEX,ACTIVE PAPER,L-SENSEX-B31,250000,stage 1,"U,O",3m inside bar; enter on close beyond mother bar high/low
+B32:NIFTY,B32,Engulfing Reversal,NIFTY,ACTIVE PAPER,L-NIFTY-B32,250000,stage 1,"U,O",Engulfing pattern at swing extreme / VWAP band with volume >= 1.3x; enter on next bar break
+B32:SENSEX,B32,Engulfing Reversal,SENSEX,ACTIVE PAPER,L-SENSEX-B32,250000,stage 1,"U,O",Engulfing pattern at swing extreme / VWAP band with volume >= 1.3x; enter on next bar break
+B33:NIFTY,B33,Wick Rejection,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B26/B27,"U,O",Same as B26/B27
+B33:SENSEX,B33,Wick Rejection,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B26/B27,"U,O",Same as B26/B27
+B34:NIFTY,B34,Failed Auction,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B34,250000,stage 2 after rule/threshold approval,"U,O","New session high/low on falling volume, close back inside prior range within 2 bars"
+B34:SENSEX,B34,Failed Auction,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B34,250000,stage 2 after rule/threshold approval,"U,O","New session high/low on falling volume, close back inside prior range within 2 bars"
+B35:NIFTY,B35,Liquidity Sweep Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B35,250000,stage 2 after rule/threshold approval,"U,O",Wick beyond equal highs/lows or PDH/PDL then close back inside; existing liquidity_sweep feature
+B35:SENSEX,B35,Liquidity Sweep Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B35,250000,stage 2 after rule/threshold approval,"U,O",Wick beyond equal highs/lows or PDH/PDL then close back inside; existing liquidity_sweep feature
+B36:NIFTY,B36,Double Top Break,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B36,250000,stage 2 after rule/threshold approval,"U,O","Two swing highs within 0.15x ATR, close below neckline"
+B36:SENSEX,B36,Double Top Break,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B36,250000,stage 2 after rule/threshold approval,"U,O","Two swing highs within 0.15x ATR, close below neckline"
+B37:NIFTY,B37,Double Bottom Break,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B37,250000,stage 2 after rule/threshold approval,"U,O",Mirror of B36
+B37:SENSEX,B37,Double Bottom Break,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B37,250000,stage 2 after rule/threshold approval,"U,O",Mirror of B36
+B38:NIFTY,B38,Trend Exhaustion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B38,250000,stage 2 after rule/threshold approval,"U,O",">= 5 legs one way, ATR-stretch >= 2.5x from EMA20, divergence on RSI; enter reversal on structure break"
+B38:SENSEX,B38,Trend Exhaustion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B38,250000,stage 2 after rule/threshold approval,"U,O",">= 5 legs one way, ATR-stretch >= 2.5x from EMA20, divergence on RSI; enter reversal on structure break"
+B39:NIFTY,B39,Market Structure Shift,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B39,250000,stage 2 after rule/threshold approval,"U,O",Break of last swing that produced the latest extreme (= CHoCH); see definitions
+B39:SENSEX,B39,Market Structure Shift,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B39,250000,stage 2 after rule/threshold approval,"U,O",Break of last swing that produced the latest extreme (= CHoCH); see definitions
+B40:NIFTY,B40,Change of Character,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B39,"U,O",Same as B39
+B40:SENSEX,B40,Change of Character,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B39,"U,O",Same as B39
+B41:NIFTY,B41,Break of Structure,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B23/B24 in trend direction,"U,O",Same as B23/B24 in trend direction
+B41:SENSEX,B41,Break of Structure,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B23/B24 in trend direction,"U,O",Same as B23/B24 in trend direction
+B42:NIFTY,B42,Compression-to-Expansion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B42,250000,stage 2 after rule/threshold approval,"U,O",10-bar range < 0.6x ATR then bar range >= 1.5x ATR; trade the expansion
+B42:SENSEX,B42,Compression-to-Expansion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B42,250000,stage 2 after rule/threshold approval,"U,O",10-bar range < 0.6x ATR then bar range >= 1.5x ATR; trade the expansion
+B43:NIFTY,B43,Micro Structure Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B43,250000,stage 2 after rule/threshold approval,"U,O","1m swing (2,2) breakout inside 3m trend"
+B43:SENSEX,B43,Micro Structure Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B43,250000,stage 2 after rule/threshold approval,"U,O","1m swing (2,2) breakout inside 3m trend"
+B44:NIFTY,B44,Swing Failure Pattern,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+B44:SENSEX,B44,Swing Failure Pattern,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+B45:NIFTY,B45,Support-to-Resistance Flip,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B25 (breakdown retest),"U,O",Same as B25 (breakdown retest)
+B45:SENSEX,B45,Support-to-Resistance Flip,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B25 (breakdown retest),"U,O",Same as B25 (breakdown retest)
+B46:NIFTY,B46,Resistance-to-Support Flip,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B25 (breakout retest),"U,O",Same as B25 (breakout retest)
+B46:SENSEX,B46,Resistance-to-Support Flip,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B25 (breakout retest),"U,O",Same as B25 (breakout retest)
+B47:NIFTY,B47,Order Block Reaction,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B47,250000,stage 2 after rule/threshold approval,"U,O","Order block = last opposite-colour candle before a BOS impulse; first return, rejection entry"
+B47:SENSEX,B47,Order Block Reaction,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B47,250000,stage 2 after rule/threshold approval,"U,O","Order block = last opposite-colour candle before a BOS impulse; first return, rejection entry"
+B48:NIFTY,B48,Fair Value Gap Reaction,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B48,250000,stage 2 after rule/threshold approval,"U,O",FVG = 3-candle gap (bar1 high < bar3 low); first return into gap holding 50%
+B48:SENSEX,B48,Fair Value Gap Reaction,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B48,250000,stage 2 after rule/threshold approval,"U,O",FVG = 3-candle gap (bar1 high < bar3 low); first return into gap holding 50%
+B49:NIFTY,B49,Imbalance Repricing,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B48,"U,O",Same as B48
+B49:SENSEX,B49,Imbalance Repricing,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B48,"U,O",Same as B48
+B50:NIFTY,B50,Price Acceptance and Rejection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-B50,250000,stage 2 after rule/threshold approval,"U,O",Acceptance = 3 closes beyond a level; rejection = wick beyond and close back
+B50:SENSEX,B50,Price Acceptance and Rejection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-B50,250000,stage 2 after rule/threshold approval,"U,O",Acceptance = 3 closes beyond a level; rejection = wick beyond and close back
+C51:NIFTY,C51,Momentum Ignition,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing IGNITION / IGNITION_CLOSE books,"U,O",Existing IGNITION / IGNITION_CLOSE books
+C51:SENSEX,C51,Momentum Ignition,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing IGNITION / IGNITION_CLOSE books,"U,O",Existing IGNITION / IGNITION_CLOSE books
+C52:NIFTY,C52,Momentum Continuation,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing MOMENTUM book,"U,O",Existing MOMENTUM book
+C52:SENSEX,C52,Momentum Continuation,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing MOMENTUM book,"U,O",Existing MOMENTUM book
+C53:NIFTY,C53,Momentum Pullback,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing PULLBACK book,"U,O",Existing PULLBACK book
+C53:SENSEX,C53,Momentum Pullback,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing PULLBACK book,"U,O",Existing PULLBACK book
+C54:NIFTY,C54,Relative Volume Expansion,NIFTY,ACTIVE PAPER,L-NIFTY-C54,250000,stage 1,"U,O",Bar volume >= 3x same-time 10-day avg with close in top/bottom 25% of range
+C54:SENSEX,C54,Relative Volume Expansion,SENSEX,ACTIVE PAPER,L-SENSEX-C54,250000,stage 1,"U,O",Bar volume >= 3x same-time 10-day avg with close in top/bottom 25% of range
+C55:NIFTY,C55,Volume Exhaustion Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C55,250000,stage 2 after rule/threshold approval,"U,O",Climax volume >= 4x at day extreme followed by inside/opposite bar
+C55:SENSEX,C55,Volume Exhaustion Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C55,250000,stage 2 after rule/threshold approval,"U,O",Climax volume >= 4x at day extreme followed by inside/opposite bar
+C56:NIFTY,C56,Volatility Squeeze Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-C56,250000,stage 1,"U,O",Bollinger width at 50-bar low (inside Keltner); close beyond band with volume
+C56:SENSEX,C56,Volatility Squeeze Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-C56,250000,stage 1,"U,O",Bollinger width at 50-bar low (inside Keltner); close beyond band with volume
+C57:NIFTY,C57,Volatility Expansion Continuation,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C57,250000,stage 2 after rule/threshold approval,"U,O",ATR(14) rising 3 bars after squeeze break; add-on entry on first pullback
+C57:SENSEX,C57,Volatility Expansion Continuation,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C57,250000,stage 2 after rule/threshold approval,"U,O",ATR(14) rising 3 bars after squeeze break; add-on entry on first pullback
+C58:NIFTY,C58,Range Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B42,"U,O",Same as B42
+C58:SENSEX,C58,Range Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B42,"U,O",Same as B42
+C59:NIFTY,C59,Momentum Divergence,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C59,250000,stage 2 after rule/threshold approval,"U,O","Price new swing extreme, RSI lower swing; enter on structure break"
+C59:SENSEX,C59,Momentum Divergence,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C59,250000,stage 2 after rule/threshold approval,"U,O","Price new swing extreme, RSI lower swing; enter on structure break"
+C60:NIFTY,C60,Acceleration Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C60,250000,stage 2 after rule/threshold approval,"U,O",Breakout bar range >= 2x ATR and close in top 20%
+C60:SENSEX,C60,Acceleration Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C60,250000,stage 2 after rule/threshold approval,"U,O",Breakout bar range >= 2x ATR and close in top 20%
+C61:NIFTY,C61,Trend Day Continuation,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C61,250000,stage 2 after rule/threshold approval,"U,O","Open near one extreme, price never crosses VWAP after 10:30; buy EMA9 pullbacks in trend"
+C61:SENSEX,C61,Trend Day Continuation,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C61,250000,stage 2 after rule/threshold approval,"U,O","Open near one extreme, price never crosses VWAP after 10:30; buy EMA9 pullbacks in trend"
+C62:NIFTY,C62,Volatility Shock Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C62,250000,stage 2 after rule/threshold approval,"U,O",Bar range >= 3x ATR then 2 bars fail to extend; enter reversal
+C62:SENSEX,C62,Volatility Shock Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C62,250000,stage 2 after rule/threshold approval,"U,O",Bar range >= 3x ATR then 2 bars fail to extend; enter reversal
+C63:NIFTY,C63,Momentum Failure,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B34/A9,"U,O",Same as B34/A9
+C63:SENSEX,C63,Momentum Failure,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B34/A9,"U,O",Same as B34/A9
+C64:NIFTY,C64,Momentum Re-acceleration,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C57,"U,O",Same as C57
+C64:SENSEX,C64,Momentum Re-acceleration,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C57,"U,O",Same as C57
+C65:NIFTY,C65,Volatility Regime Transition,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C65,250000,stage 2 after rule/threshold approval,"U,O",Realized vol state change (20 vs 100 bar) used as context filter
+C65:SENSEX,C65,Volatility Regime Transition,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C65,250000,stage 2 after rule/threshold approval,"U,O",Realized vol state change (20 vs 100 bar) used as context filter
+C66:NIFTY,C66,Intraday Range Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A10/B42,"U,O",Same as A10/B42
+C66:SENSEX,C66,Intraday Range Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A10/B42,"U,O",Same as A10/B42
+C67:NIFTY,C67,Price Velocity Expansion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C67,250000,stage 2 after rule/threshold approval,"U,O",Points per minute over 5 bars >= 2x 60-bar median
+C67:SENSEX,C67,Price Velocity Expansion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C67,250000,stage 2 after rule/threshold approval,"U,O",Points per minute over 5 bars >= 2x 60-bar median
+C68:NIFTY,C68,Volume-Price Acceleration,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C54+C67,"U,O",Same as C54+C67
+C68:SENSEX,C68,Volume-Price Acceleration,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C54+C67,"U,O",Same as C54+C67
+C69:NIFTY,C69,Trend Persistence,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C69,250000,stage 2 after rule/threshold approval,"U,O",Context: % of bars above VWAP >= 80% over 60 bars
+C69:SENSEX,C69,Trend Persistence,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C69,250000,stage 2 after rule/threshold approval,"U,O",Context: % of bars above VWAP >= 80% over 60 bars
+C70:NIFTY,C70,Volatility Clustering,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C70,250000,stage 2 after rule/threshold approval,"U,O",Context filter: GARCH-like realized vol persistence
+C70:SENSEX,C70,Volatility Clustering,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C70,250000,stage 2 after rule/threshold approval,"U,O",Context filter: GARCH-like realized vol persistence
+C71:NIFTY,C71,Realized Volatility Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C65,"U,O",Same as C65
+C71:SENSEX,C71,Realized Volatility Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C65,"U,O",Same as C65
+C72:NIFTY,C72,Realized Volatility Contraction,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C56 context,"U,O",Same as C56 context
+C72:SENSEX,C72,Realized Volatility Contraction,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C56 context,"U,O",Same as C56 context
+C73:NIFTY,C73,Statistical Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C73,250000,stage 2 after rule/threshold approval,"U,O",Close > rolling mean + 2 sd of 60-bar closes
+C73:SENSEX,C73,Statistical Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C73,250000,stage 2 after rule/threshold approval,"U,O",Close > rolling mean + 2 sd of 60-bar closes
+C74:NIFTY,C74,Adaptive Momentum,NIFTY,WAITING FOR APPROVAL,L-NIFTY-C74,250000,stage 2 after rule/threshold approval,"U,O",Momentum lookback chosen by recent vol regime (pre-registered grid)
+C74:SENSEX,C74,Adaptive Momentum,SENSEX,WAITING FOR APPROVAL,L-SENSEX-C74,250000,stage 2 after rule/threshold approval,"U,O",Momentum lookback chosen by recent vol regime (pre-registered grid)
+C75:NIFTY,C75,Multi-stage Momentum Continuation,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C52 + C57,"U,O",Same as C52 + C57
+C75:SENSEX,C75,Multi-stage Momentum Continuation,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C52 + C57,"U,O",Same as C52 + C57
+D76:NIFTY,D76,VWAP Reclaim,NIFTY,ACTIVE PAPER,L-NIFTY-D76,250000,stage 1,"U,O","Close back above VWAP after >= 15 min below, next bar holds; CE"
+D76:SENSEX,D76,VWAP Reclaim,SENSEX,ACTIVE PAPER,L-SENSEX-D76,250000,stage 1,"U,O","Close back above VWAP after >= 15 min below, next bar holds; CE"
+D77:NIFTY,D77,VWAP Breakdown,NIFTY,ACTIVE PAPER,L-NIFTY-D77,250000,stage 1,"U,O",Mirror of D76; PE
+D77:SENSEX,D77,VWAP Breakdown,SENSEX,ACTIVE PAPER,L-SENSEX-D77,250000,stage 1,"U,O",Mirror of D76; PE
+D78:NIFTY,D78,VWAP Pullback,NIFTY,ACTIVE PAPER,L-NIFTY-D78,250000,stage 1,"U,O",Trend (EMA20>EMA50) pullback touching VWAP and closing back in trend direction
+D78:SENSEX,D78,VWAP Pullback,SENSEX,ACTIVE PAPER,L-SENSEX-D78,250000,stage 1,"U,O",Trend (EMA20>EMA50) pullback touching VWAP and closing back in trend direction
+D79:NIFTY,D79,VWAP Deviation Reversal,NIFTY,ACTIVE PAPER,L-NIFTY-D79,250000,stage 1,"U,O",Close beyond VWAP +/- 2 sd band then back inside; enter toward VWAP
+D79:SENSEX,D79,VWAP Deviation Reversal,SENSEX,ACTIVE PAPER,L-SENSEX-D79,250000,stage 1,"U,O",Close beyond VWAP +/- 2 sd band then back inside; enter toward VWAP
+D80:NIFTY,D80,Previous Day High Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing Syed PDH_PDL book,"U,P,O",Existing Syed PDH_PDL book
+D80:SENSEX,D80,Previous Day High Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing Syed PDH_PDL book,"U,P,O",Existing Syed PDH_PDL book
+D81:NIFTY,D81,Previous Day Low Breakdown,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing Syed PDH_PDL book,"U,P,O",Existing Syed PDH_PDL book
+D81:SENSEX,D81,Previous Day Low Breakdown,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing Syed PDH_PDL book,"U,P,O",Existing Syed PDH_PDL book
+D82:NIFTY,D82,Previous Day High Sweep,NIFTY,ACTIVE PAPER,L-NIFTY-D82,250000,stage 1,"U,P,O",Wick above PDH and close back below within 2 bars; PE
+D82:SENSEX,D82,Previous Day High Sweep,SENSEX,ACTIVE PAPER,L-SENSEX-D82,250000,stage 1,"U,P,O",Wick above PDH and close back below within 2 bars; PE
+D83:NIFTY,D83,Previous Day Low Sweep,NIFTY,ACTIVE PAPER,L-NIFTY-D83,250000,stage 1,"U,P,O",Wick below PDL and close back above within 2 bars; CE
+D83:SENSEX,D83,Previous Day Low Sweep,SENSEX,ACTIVE PAPER,L-SENSEX-D83,250000,stage 1,"U,P,O",Wick below PDL and close back above within 2 bars; CE
+D84:NIFTY,D84,Value Area Breakout,NIFTY,ACTIVE PAPER,L-NIFTY-D84,250000,stage 1,"U,P,O",Prev-day VAH/VAL from volume_profile; 2 closes outside value with volume
+D84:SENSEX,D84,Value Area Breakout,SENSEX,ACTIVE PAPER,L-SENSEX-D84,250000,stage 1,"U,P,O",Prev-day VAH/VAL from volume_profile; 2 closes outside value with volume
+D85:NIFTY,D85,Point of Control Rejection,NIFTY,ACTIVE PAPER,L-NIFTY-D85,250000,stage 1,"U,P,O",Touch of prev-day POC with rejection wick; enter away from POC
+D85:SENSEX,D85,Point of Control Rejection,SENSEX,ACTIVE PAPER,L-SENSEX-D85,250000,stage 1,"U,P,O",Touch of prev-day POC with rejection wick; enter away from POC
+D86:NIFTY,D86,Initial Balance Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A16,"U,O",Same as A16
+D86:SENSEX,D86,Initial Balance Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A16,"U,O",Same as A16
+D87:NIFTY,D87,Anchored VWAP Reaction,NIFTY,WAITING FOR APPROVAL,L-NIFTY-D87,250000,stage 2 after rule/threshold approval,"U,O",AVWAP anchored at day open / swing; rejection entry (anchor must be pre-registered)
+D87:SENSEX,D87,Anchored VWAP Reaction,SENSEX,WAITING FOR APPROVAL,L-SENSEX-D87,250000,stage 2 after rule/threshold approval,"U,O",AVWAP anchored at day open / swing; rejection entry (anchor must be pre-registered)
+D88:NIFTY,D88,Multiple VWAP Confluence,NIFTY,WAITING FOR APPROVAL,L-NIFTY-D88,250000,stage 2 after rule/threshold approval,"U,O",Session VWAP and AVWAP within 0.1x ATR; reaction entry
+D88:SENSEX,D88,Multiple VWAP Confluence,SENSEX,WAITING FOR APPROVAL,L-SENSEX-D88,250000,stage 2 after rule/threshold approval,"U,O",Session VWAP and AVWAP within 0.1x ATR; reaction entry
+D89:NIFTY,D89,Liquidity Pool Sweep,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+D89:SENSEX,D89,Liquidity Pool Sweep,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+D90:NIFTY,D90,Equal High Sweep,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35 (equal highs),"U,O",Same as B35 (equal highs)
+D90:SENSEX,D90,Equal High Sweep,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35 (equal highs),"U,O",Same as B35 (equal highs)
+D91:NIFTY,D91,Equal Low Sweep,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35 (equal lows),"U,O",Same as B35 (equal lows)
+D91:SENSEX,D91,Equal Low Sweep,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35 (equal lows),"U,O",Same as B35 (equal lows)
+D92:NIFTY,D92,Stop Run Reversal,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+D92:SENSEX,D92,Stop Run Reversal,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B35,"U,O",Same as B35
+D93:NIFTY,D93,Failed Liquidity Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A9/B34,"U,O",Same as A9/B34
+D93:SENSEX,D93,Failed Liquidity Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as A9/B34,"U,O",Same as A9/B34
+D94:NIFTY,D94,Auction Imbalance,NIFTY,BLOCKED,L-NIFTY-D94,250000,data Angel cannot provide,D,Needs order-book imbalance history
+D94:SENSEX,D94,Auction Imbalance,SENSEX,BLOCKED,L-SENSEX-D94,250000,data Angel cannot provide,D,Needs order-book imbalance history
+D95:NIFTY,D95,Order Flow Imbalance,NIFTY,BLOCKED,L-NIFTY-D95,250000,data Angel cannot provide,D,Needs tick-level trade-side data (not available from Angel)
+D95:SENSEX,D95,Order Flow Imbalance,SENSEX,BLOCKED,L-SENSEX-D95,250000,data Angel cannot provide,D,Needs tick-level trade-side data (not available from Angel)
+D96:NIFTY,D96,Bid-Ask Pressure,NIFTY,WAITING FOR APPROVAL,L-NIFTY-D96,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"D,O","Top-5 bid vs ask size ratio on the option (live only, forward paper)"
+D96:SENSEX,D96,Bid-Ask Pressure,SENSEX,WAITING FOR APPROVAL,L-SENSEX-D96,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"D,O","Top-5 bid vs ask size ratio on the option (live only, forward paper)"
+D97:NIFTY,D97,Volume Profile Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84,"U,P,O",Same as D84
+D97:SENSEX,D97,Volume Profile Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84,"U,P,O",Same as D84
+D98:NIFTY,D98,Volume Profile Rejection,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D85,"U,P,O",Same as D85
+D98:SENSEX,D98,Volume Profile Rejection,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D85,"U,P,O",Same as D85
+D99:NIFTY,D99,Acceptance Above Value,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84 (2 closes outside value),"U,P,O",Same as D84 (2 closes outside value)
+D99:SENSEX,D99,Acceptance Above Value,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84 (2 closes outside value),"U,P,O",Same as D84 (2 closes outside value)
+D100:NIFTY,D100,Acceptance Below Value,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84,"U,P,O",Same as D84
+D100:SENSEX,D100,Acceptance Below Value,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as D84,"U,P,O",Same as D84
+E101:NIFTY,E101,Multi-Timeframe Trend Alignment,NIFTY,ACTIVE PAPER,L-NIFTY-E101,250000,stage 1,"U,O",15m and 3m EMA20 slope same sign; entry on 1m trigger (context filter)
+E101:SENSEX,E101,Multi-Timeframe Trend Alignment,SENSEX,ACTIVE PAPER,L-SENSEX-E101,250000,stage 1,"U,O",15m and 3m EMA20 slope same sign; entry on 1m trigger (context filter)
+E102:NIFTY,E102,HTF Level Rejection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E102,250000,stage 2 after rule/threshold approval,"U,P,O",Rejection at 60m/daily swing level
+E102:SENSEX,E102,HTF Level Rejection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E102,250000,stage 2 after rule/threshold approval,"U,P,O",Rejection at 60m/daily swing level
+E103:NIFTY,E103,LTF Entry / HTF Bias,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E101,"U,O",Same as E101
+E103:SENSEX,E103,LTF Entry / HTF Bias,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E101,"U,O",Same as E101
+E104:NIFTY,E104,Fractal Swing Breakout,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,"no own book; Same as B23/B24 (fractal = swing 2,2)","U,O","Same as B23/B24 (fractal = swing 2,2)"
+E104:SENSEX,E104,Fractal Swing Breakout,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,"no own book; Same as B23/B24 (fractal = swing 2,2)","U,O","Same as B23/B24 (fractal = swing 2,2)"
+E105:NIFTY,E105,Trend Transition,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B39,"U,O",Same as B39
+E105:SENSEX,E105,Trend Transition,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B39,"U,O",Same as B39
+E106:NIFTY,E106,Range-to-Trend Transition,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E106,250000,stage 2 after rule/threshold approval,"U,O",ADX crosses 25 from below after >= 30 bars < 20
+E106:SENSEX,E106,Range-to-Trend Transition,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E106,250000,stage 2 after rule/threshold approval,"U,O",ADX crosses 25 from below after >= 30 bars < 20
+E107:NIFTY,E107,Trend-to-Range Transition,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E107,250000,stage 2 after rule/threshold approval,"U,O","Exit/context: ADX falls below 20 (used as exit, not entry)"
+E107:SENSEX,E107,Trend-to-Range Transition,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E107,250000,stage 2 after rule/threshold approval,"U,O","Exit/context: ADX falls below 20 (used as exit, not entry)"
+E108:NIFTY,E108,Adaptive Support and Resistance,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B26/B27 with swing clusters,"U,O",Same as B26/B27 with swing clusters
+E108:SENSEX,E108,Adaptive Support and Resistance,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as B26/B27 with swing clusters,"U,O",Same as B26/B27 with swing clusters
+E109:NIFTY,E109,Statistical Mean Reversion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E109,250000,stage 2 after rule/threshold approval,"U,O",z-score of close vs 60-bar mean <= -2.5 in RANGING regime; target mean
+E109:SENSEX,E109,Statistical Mean Reversion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E109,250000,stage 2 after rule/threshold approval,"U,O",z-score of close vs 60-bar mean <= -2.5 in RANGING regime; target mean
+E110:NIFTY,E110,Change-Point Detection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E110,250000,stage 2 after rule/threshold approval,"U,O",CUSUM on 1m returns; signal on detected mean shift (threshold pre-registered)
+E110:SENSEX,E110,Change-Point Detection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E110,250000,stage 2 after rule/threshold approval,"U,O",CUSUM on 1m returns; signal on detected mean shift (threshold pre-registered)
+E111:NIFTY,E111,Regime Switching,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E111,250000,stage 2 after rule/threshold approval,"U,O",Context: 2-state model on realized vol/return; selects family
+E111:SENSEX,E111,Regime Switching,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E111,250000,stage 2 after rule/threshold approval,"U,O",Context: 2-state model on realized vol/return; selects family
+E112:NIFTY,E112,Bayesian Directional Probability,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E112,250000,stage 2 after rule/threshold approval,"U,O",Beta-binomial P(up next N bars | state); entry only if P >= threshold from in-sample
+E112:SENSEX,E112,Bayesian Directional Probability,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E112,250000,stage 2 after rule/threshold approval,"U,O",Beta-binomial P(up next N bars | state); entry only if P >= threshold from in-sample
+E113:NIFTY,E113,Adaptive Breakout Probability,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E113,250000,stage 2 after rule/threshold approval,"U,O","Historical success rate of breakouts by state, used as filter"
+E113:SENSEX,E113,Adaptive Breakout Probability,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E113,250000,stage 2 after rule/threshold approval,"U,O","Historical success rate of breakouts by state, used as filter"
+E114:NIFTY,E114,Statistical Anomaly Detection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E114,250000,stage 2 after rule/threshold approval,"U,O",Return/volume beyond 4 sd vs time-of-day profile
+E114:SENSEX,E114,Statistical Anomaly Detection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E114,250000,stage 2 after rule/threshold approval,"U,O",Return/volume beyond 4 sd vs time-of-day profile
+E115:NIFTY,E115,Volatility-Conditioned Momentum,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C74,"U,O",Same as C74
+E115:SENSEX,E115,Volatility-Conditioned Momentum,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C74,"U,O",Same as C74
+E116:NIFTY,E116,Time-of-Day Statistical Edge,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E116,250000,stage 2 after rule/threshold approval,"U,O",Context: historical drift by 15-min bucket (needs OOS)
+E116:SENSEX,E116,Time-of-Day Statistical Edge,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E116,250000,stage 2 after rule/threshold approval,"U,O",Context: historical drift by 15-min bucket (needs OOS)
+E117:NIFTY,E117,Intraday Seasonal Pattern,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E116,"U,O",Same as E116
+E117:SENSEX,E117,Intraday Seasonal Pattern,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E116,"U,O",Same as E116
+E118:NIFTY,E118,Conditional Return Distribution,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E112,"U,O",Same as E112
+E118:SENSEX,E118,Conditional Return Distribution,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E112,"U,O",Same as E112
+E119:NIFTY,E119,Market Microstructure Pattern,NIFTY,BLOCKED,L-NIFTY-E119,250000,data Angel cannot provide,D,Needs tick/order-book history
+E119:SENSEX,E119,Market Microstructure Pattern,SENSEX,BLOCKED,L-SENSEX-E119,250000,data Angel cannot provide,D,Needs tick/order-book history
+E120:NIFTY,E120,Adaptive Parameter Estimation,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E120,250000,stage 2 after rule/threshold approval,"U,O","Framework (walk-forward parameter choice), not a standalone signal"
+E120:SENSEX,E120,Adaptive Parameter Estimation,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E120,250000,stage 2 after rule/threshold approval,"U,O","Framework (walk-forward parameter choice), not a standalone signal"
+E121:NIFTY,E121,Trend Persistence Probability,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C69/E112,"U,O",Same as C69/E112
+E121:SENSEX,E121,Trend Persistence Probability,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as C69/E112,"U,O",Same as C69/E112
+E122:NIFTY,E122,Reversal Probability,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E112,"U,O",Same as E112
+E122:SENSEX,E122,Reversal Probability,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E112,"U,O",Same as E112
+E123:NIFTY,E123,Market State Transition Probability,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E111,"U,O",Same as E111
+E123:SENSEX,E123,Market State Transition Probability,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as E111,"U,O",Same as E111
+E124:NIFTY,E124,Sequential Price Pattern Detection,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E124,250000,stage 2 after rule/threshold approval,"U,O",Pre-registered bar-sequence patterns (e.g. 3 higher closes + inside bar)
+E124:SENSEX,E124,Sequential Price Pattern Detection,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E124,250000,stage 2 after rule/threshold approval,"U,O",Pre-registered bar-sequence patterns (e.g. 3 higher closes + inside bar)
+E125:NIFTY,E125,Statistical Relative Strength,NIFTY,WAITING FOR APPROVAL,L-NIFTY-E125,250000,stage 2 after rule/threshold approval,"U,O",NIFTY vs SENSEX vs BANKNIFTY relative return z-score
+E125:SENSEX,E125,Statistical Relative Strength,SENSEX,WAITING FOR APPROVAL,L-SENSEX-E125,250000,stage 2 after rule/threshold approval,"U,O",NIFTY vs SENSEX vs BANKNIFTY relative return z-score
+F126:NIFTY,F126,ATM Momentum Buying,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Default vehicle of every directional book (ATM),"U,O",Default vehicle of every directional book (ATM)
+F126:SENSEX,F126,ATM Momentum Buying,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Default vehicle of every directional book (ATM),"U,O",Default vehicle of every directional book (ATM)
+F127:NIFTY,F127,ITM High-Delta Buying,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F127,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G","Same signal as parent, 1-strike ITM (delta ~0.6-0.7)"
+F127:SENSEX,F127,ITM High-Delta Buying,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F127,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G","Same signal as parent, 1-strike ITM (delta ~0.6-0.7)"
+F128:NIFTY,F128,OTM Gamma Momentum Buying,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F128,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G","Same signal as parent, 1-strike OTM"
+F128:SENSEX,F128,OTM Gamma Momentum Buying,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F128,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G","Same signal as parent, 1-strike OTM"
+F129:NIFTY,F129,Delta Acceleration,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F129,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed delta rising >= 0.1 in 5 min with premium up
+F129:SENSEX,F129,Delta Acceleration,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F129,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed delta rising >= 0.1 in 5 min with premium up
+F130:NIFTY,F130,Gamma Expansion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F130,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed gamma top-decile near expiry with underlying break
+F130:SENSEX,F130,Gamma Expansion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F130,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed gamma top-decile near expiry with underlying break
+F131:NIFTY,F131,IV Expansion Buying,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F131,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed IV up >= 2 vol pts in 15 min with premium breakout
+F131:SENSEX,F131,IV Expansion Buying,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F131,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Computed IV up >= 2 vol pts in 15 min with premium breakout
+F132:NIFTY,F132,IV Crush Avoidance / Recovery,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F132,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G,E",Filter: no buy in 30 min before scheduled event; recovery after crush
+F132:SENSEX,F132,IV Crush Avoidance / Recovery,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F132,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G,E",Filter: no buy in 30 min before scheduled event; recovery after crush
+F133:NIFTY,F133,Premium Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F133,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Option premium 1m close above its own 15-bar high with spread <= 1%
+F133:SENSEX,F133,Premium Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F133,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Option premium 1m close above its own 15-bar high with spread <= 1%
+F134:NIFTY,F134,Premium Pullback,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F134,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Premium pullback to its own VWAP holding 50% of leg
+F134:SENSEX,F134,Premium Pullback,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F134,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Premium pullback to its own VWAP holding 50% of leg
+F135:NIFTY,F135,Premium Relative Strength,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F135,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,CE premium % change minus PE % change over 15 min
+F135:SENSEX,F135,Premium Relative Strength,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F135,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,CE premium % change minus PE % change over 15 min
+F136:NIFTY,F136,Option Chain Positioning Shift,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F136,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OI,Max CE/PE OI strike shift by >= 1 strike intraday
+F136:SENSEX,F136,Option Chain Positioning Shift,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F136,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OI,Max CE/PE OI strike shift by >= 1 strike intraday
+F137:NIFTY,F137,Strike Migration,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F136,OI,Same as F136
+F137:SENSEX,F137,Strike Migration,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F136,OI,Same as F136
+F138:NIFTY,F138,Expiry Gamma Momentum,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F138,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G","Expiry day after 13:00, ATM break of day range"
+F138:SENSEX,F138,Expiry Gamma Momentum,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F138,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G","Expiry day after 13:00, ATM break of day range"
+F139:NIFTY,F139,Intraday Premium Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F133,OS,Same as F133
+F139:SENSEX,F139,Intraday Premium Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F133,OS,Same as F133
+F140:NIFTY,F140,Option Premium Reversal,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F140,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Premium reclaims its VWAP after >= 30% drop
+F140:SENSEX,F140,Option Premium Reversal,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F140,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Premium reclaims its VWAP after >= 30% drop
+F141:NIFTY,F141,Premium Trend Continuation,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F134,OS,Same as F134
+F141:SENSEX,F141,Premium Trend Continuation,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F134,OS,Same as F134
+F142:NIFTY,F142,Premium Compression Breakout,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F142,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,"Premium 15-bar range < 0.5x its ATR, then break"
+F142:SENSEX,F142,Premium Compression Breakout,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F142,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,"Premium 15-bar range < 0.5x its ATR, then break"
+F143:NIFTY,F143,Premium Volatility Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F142,OS,Same as F142
+F143:SENSEX,F143,Premium Volatility Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F142,OS,Same as F142
+F144:NIFTY,F144,Delta-Adjusted Momentum,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F144,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Underlying move x delta vs premium move (premium lagging = entry)
+F144:SENSEX,F144,Delta-Adjusted Momentum,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F144,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",Underlying move x delta vs premium move (premium lagging = entry)
+F145:NIFTY,F145,Gamma-Adjusted Momentum,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F144,"O,G",Same as F144
+F145:SENSEX,F145,Gamma-Adjusted Momentum,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F144,"O,G",Same as F144
+F146:NIFTY,F146,IV vs Realized Vol Divergence,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F146,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G,U",Buy only when IV <= realized vol(30 bars)
+F146:SENSEX,F146,IV vs Realized Vol Divergence,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F146,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G,U",Buy only when IV <= realized vol(30 bars)
+F147:NIFTY,F147,Premium vs Underlying Divergence,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F147,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"OS,U","Underlying new high, premium not (or reverse)"
+F147:SENSEX,F147,Premium vs Underlying Divergence,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F147,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"OS,U","Underlying new high, premium not (or reverse)"
+F148:NIFTY,F148,CE/PE Relative Premium Strength,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F135,OS,Same as F135
+F148:SENSEX,F148,CE/PE Relative Premium Strength,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F135,OS,Same as F135
+F149:NIFTY,F149,Option Liquidity Expansion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F149,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,D",Option volume >= 3x and spread narrowing
+F149:SENSEX,F149,Option Liquidity Expansion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F149,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,D",Option volume >= 3x and spread narrowing
+F150:NIFTY,F150,Strike-Level Volume Expansion,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F149,O,Same as F149
+F150:SENSEX,F150,Strike-Level Volume Expansion,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F149,O,Same as F149
+F151:NIFTY,F151,ATM-to-ITM Momentum Comparison,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report comparing F126 vs F127 on same signals,"O,G",Research report comparing F126 vs F127 on same signals
+F151:SENSEX,F151,ATM-to-ITM Momentum Comparison,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report comparing F126 vs F127 on same signals,"O,G",Research report comparing F126 vs F127 on same signals
+F152:NIFTY,F152,ATM-to-OTM Momentum Comparison,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report comparing F126 vs F128 on same signals,"O,G",Research report comparing F126 vs F128 on same signals
+F152:SENSEX,F152,ATM-to-OTM Momentum Comparison,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report comparing F126 vs F128 on same signals,"O,G",Research report comparing F126 vs F128 on same signals
+F153:NIFTY,F153,Option Premium Exhaustion,NIFTY,WAITING FOR APPROVAL,L-NIFTY-F153,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Exit method: premium stalls 3 bars after >= 2x ATR run
+F153:SENSEX,F153,Option Premium Exhaustion,SENSEX,WAITING FOR APPROVAL,L-SENSEX-F153,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,Exit method: premium stalls 3 bars after >= 2x ATR run
+F154:NIFTY,F154,Premium Structure Change,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F140,OS,Same as F140
+F154:SENSEX,F154,Premium Structure Change,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F140,OS,Same as F140
+F155:NIFTY,F155,Expiry-Adjusted Option Momentum,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F138,"O,G",Same as F138
+F155:SENSEX,F155,Expiry-Adjusted Option Momentum,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as F138,"O,G",Same as F138
+S1:NIFTY,S1,Long Straddle,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S1,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy ATM CE+PE when C56 squeeze or event window; exit on combined premium trail
+S1:SENSEX,S1,Long Straddle,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S1,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy ATM CE+PE when C56 squeeze or event window; exit on combined premium trail
+S1:CRUDEOIL,S1,Long Straddle,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S1,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy ATM CE+PE when C56 squeeze or event window; exit on combined premium trail
+S2:NIFTY,S2,Long Strangle,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S2,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H","Buy 1-OTM CE+PE, same triggers as S1"
+S2:SENSEX,S2,Long Strangle,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S2,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H","Buy 1-OTM CE+PE, same triggers as S1"
+S2:CRUDEOIL,S2,Long Strangle,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S2,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H","Buy 1-OTM CE+PE, same triggers as S1"
+S3:NIFTY,S3,Long ITM Straddle,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S3,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy 1-ITM CE+PE
+S3:SENSEX,S3,Long ITM Straddle,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S3,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy 1-ITM CE+PE
+S3:CRUDEOIL,S3,Long ITM Straddle,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S3,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H",Buy 1-ITM CE+PE
+S4:NIFTY,S4,Long OTM Strangle,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S2 with wider strikes (variant),"O,H",Same as S2 with wider strikes (variant)
+S4:SENSEX,S4,Long OTM Strangle,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S2 with wider strikes (variant),"O,H",Same as S2 with wider strikes (variant)
+S4:CRUDEOIL,S4,Long OTM Strangle,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S2 with wider strikes (variant),"O,H",Same as S2 with wider strikes (variant)
+S5:NIFTY,S5,Dynamic Long Straddle Entry,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Variant of S1 entry timing,"O,H",Variant of S1 entry timing
+S5:SENSEX,S5,Dynamic Long Straddle Entry,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Variant of S1 entry timing,"O,H",Variant of S1 entry timing
+S5:CRUDEOIL,S5,Dynamic Long Straddle Entry,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Variant of S1 entry timing,"O,H",Variant of S1 entry timing
+S6:NIFTY,S6,Delayed Straddle after Vol Compression,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S6,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S1 triggered only after C56 compression
+S6:SENSEX,S6,Delayed Straddle after Vol Compression,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S6,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S1 triggered only after C56 compression
+S6:CRUDEOIL,S6,Delayed Straddle after Vol Compression,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S6,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S1 triggered only after C56 compression
+S7:NIFTY,S7,Breakout-Triggered Long Strangle,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S7,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S2 triggered by A1/A16 break before direction confirms
+S7:SENSEX,S7,Breakout-Triggered Long Strangle,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S7,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S2 triggered by A1/A16 break before direction confirms
+S7:CRUDEOIL,S7,Breakout-Triggered Long Strangle,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S7,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,U",S2 triggered by A1/A16 break before direction confirms
+S8:NIFTY,S8,News-Event Long Straddle,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S8,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E",S1 entered 15 min before scheduled event from calendar
+S8:SENSEX,S8,News-Event Long Straddle,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S8,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E",S1 entered 15 min before scheduled event from calendar
+S8:CRUDEOIL,S8,News-Event Long Straddle,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S8,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E",S1 entered 15 min before scheduled event from calendar
+S9:NIFTY,S9,Post-Event Vol Continuation,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S9,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E","After event, keep leg in move direction, exit other leg"
+S9:SENSEX,S9,Post-Event Vol Continuation,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S9,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E","After event, keep leg in move direction, exit other leg"
+S9:CRUDEOIL,S9,Post-Event Vol Continuation,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S9,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,H,E","After event, keep leg in move direction, exit other leg"
+S10:NIFTY,S10,Directional Long Call,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every CE directional book,O,Every CE directional book
+S10:SENSEX,S10,Directional Long Call,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every CE directional book,O,Every CE directional book
+S10:CRUDEOIL,S10,Directional Long Call,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every CE directional book,O,Every CE directional book
+S11:NIFTY,S11,Directional Long Put,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every PE directional book,O,Every PE directional book
+S11:SENSEX,S11,Directional Long Put,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every PE directional book,O,Every PE directional book
+S11:CRUDEOIL,S11,Directional Long Put,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Every PE directional book,O,Every PE directional book
+S12:NIFTY,S12,Sequential CE/PE Switching,NIFTY,WAITING FOR APPROVAL,L-NIFTY-S12,250000,stage 2 after rule/threshold approval,O,Exit CE on structure flip and buy PE (stop-and-reverse)
+S12:SENSEX,S12,Sequential CE/PE Switching,SENSEX,WAITING FOR APPROVAL,L-SENSEX-S12,250000,stage 2 after rule/threshold approval,O,Exit CE on structure flip and buy PE (stop-and-reverse)
+S12:CRUDEOIL,S12,Sequential CE/PE Switching,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-S12,250000,stage 2 after rule/threshold approval,O,Exit CE on structure flip and buy PE (stop-and-reverse)
+S13:NIFTY,S13,Dual-Side Long Premium Research,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report over S1-S9,"O,H",Research report over S1-S9
+S13:SENSEX,S13,Dual-Side Long Premium Research,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report over S1-S9,"O,H",Research report over S1-S9
+S13:CRUDEOIL,S13,Dual-Side Long Premium Research,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Research report over S1-S9,"O,H",Research report over S1-S9
+S14:NIFTY,S14,Time-Conditioned Long Volatility,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; S1 with time-of-day filter (variant),"O,H",S1 with time-of-day filter (variant)
+S14:SENSEX,S14,Time-Conditioned Long Volatility,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; S1 with time-of-day filter (variant),"O,H",S1 with time-of-day filter (variant)
+S14:CRUDEOIL,S14,Time-Conditioned Long Volatility,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; S1 with time-of-day filter (variant),"O,H",S1 with time-of-day filter (variant)
+S15:NIFTY,S15,Volatility Expansion Long Premium,NIFTY,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S6,"O,H,G",Same as S6
+S15:SENSEX,S15,Volatility Expansion Long Premium,SENSEX,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S6,"O,H,G",Same as S6
+S15:CRUDEOIL,S15,Volatility Expansion Long Premium,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as S6,"O,H,G",Same as S6
+CR1:CRUDEOIL,CR1,Crude Opening Range Breakout,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR1,250000,stage 1,"U,O",MCX 09:00-09:30 range break with volume (also 17:30-18:00 US-open range variant)
+CR2:CRUDEOIL,CR2,Crude Trend Pullback,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR2,250000,stage 1,"U,O","EMA20>EMA50 on 3m, pullback to EMA20, close back in trend"
+CR3:CRUDEOIL,CR3,Crude Momentum Ignition,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing IGNITION books on CRUDEOIL,"U,O",Existing IGNITION books on CRUDEOIL
+CR4:CRUDEOIL,CR4,Crude Breakout Retest,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR4,250000,stage 1,"U,O",As B25 on CRUDEOIL futures
+CR5:CRUDEOIL,CR5,Crude Trend Continuation,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing MOMENTUM/SUPERTREND books on CRUDEOIL,"U,O",Existing MOMENTUM/SUPERTREND books on CRUDEOIL
+CR6:CRUDEOIL,CR6,Crude Acceleration Breakout,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR6,250000,stage 2 after rule/threshold approval,"U,O",As C60
+CR7:CRUDEOIL,CR7,Crude Swing High Breakout,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR7,250000,stage 1,"U,O",As B23
+CR8:CRUDEOIL,CR8,Crude Swing Low Breakdown,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR8,250000,stage 1,"U,O",As B24
+CR9:CRUDEOIL,CR9,Crude Range Expansion,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR9,250000,stage 2 after rule/threshold approval,"U,O",As B42
+CR10:CRUDEOIL,CR10,Crude Base Breakout,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Existing BASE_BREAKOUT book on CRUDEOIL,"U,O",Existing BASE_BREAKOUT book on CRUDEOIL
+CR11:CRUDEOIL,CR11,Crude Failed Breakout,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR11,250000,stage 1,"U,O",As A9 on session ranges
+CR12:CRUDEOIL,CR12,Crude Liquidity Sweep,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR12,250000,stage 1,"U,P,O",As D82/D83 on prev-day high/low
+CR13:CRUDEOIL,CR13,Crude Supply-Demand Reversal,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR13,250000,stage 2 after rule/threshold approval,"U,O",As B28
+CR14:CRUDEOIL,CR14,Crude Exhaustion Reversal,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR14,250000,stage 2 after rule/threshold approval,"U,O",As B38
+CR15:CRUDEOIL,CR15,Crude Gap Reversal,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR15,250000,stage 1,"U,P,O",As A7 (gap vs prev MCX close)
+CR16:CRUDEOIL,CR16,Crude Gap Continuation,CRUDEOIL,ACTIVE PAPER,L-CRUDEOIL-CR16,250000,stage 1,"U,P,O",As A4/A5
+CR17:CRUDEOIL,CR17,Crude Support Rejection,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR17,250000,stage 2 after rule/threshold approval,"U,O",As B26
+CR18:CRUDEOIL,CR18,Crude Resistance Rejection,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR18,250000,stage 2 after rule/threshold approval,"U,O",As B27
+CR19:CRUDEOIL,CR19,Crude Trend Structure Shift,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR19,250000,stage 2 after rule/threshold approval,"U,O",As B39
+CR20:CRUDEOIL,CR20,Crude Mean Reversion,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR20,250000,stage 2 after rule/threshold approval,"U,O",As E109
+CR21:CRUDEOIL,CR21,WTI-Brent Momentum Confirmation,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR21,250000,feed not connected,X,No WTI/Brent feed
+CR22:CRUDEOIL,CR22,EIA Inventory Event Reaction,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR22,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"E,U,O",Wed EIA time from calendar; trade 1m break of 5-min post-release range (no actual/forecast numbers)
+CR23:CRUDEOIL,CR23,OPEC Announcement Momentum,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR23,250000,feed not connected,"N,E",No reliable OPEC event feed (needs ICS/news)
+CR24:CRUDEOIL,CR24,Geopolitical Shock Momentum,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR24,250000,feed not connected,N,RSS keyword sentiment only; not reliable for entries
+CR25:CRUDEOIL,CR25,Post-News Continuation,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR25,250000,feed not connected,N,Needs timestamped news feed
+CR26:CRUDEOIL,CR26,Post-News Reversal,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR26,250000,feed not connected,N,Needs timestamped news feed
+CR27:CRUDEOIL,CR27,Global-Local Price Divergence,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR27,250000,feed not connected,X,No WTI/Brent/USDINR feed
+CR28:CRUDEOIL,CR28,USD/INR Impact,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR28,250000,feed not connected,X,No USDINR feed
+CR29:CRUDEOIL,CR29,Overnight Global Gap Reaction,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as CR15/CR16,"U,P,O",Same as CR15/CR16
+CR30:CRUDEOIL,CR30,Event Volatility Expansion,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as CR22,"E,U,O",Same as CR22
+CR31:CRUDEOIL,CR31,Global Oil Session Momentum,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR31,250000,stage 2 after rule/threshold approval,"U,O",US-session (18:30-21:00 IST) range break on MCX
+CR32:CRUDEOIL,CR32,WTI-Brent Divergence Reversal,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR32,250000,feed not connected,X,No WTI/Brent feed
+CR33:CRUDEOIL,CR33,Inventory Surprise Continuation,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR33,250000,feed not connected,"N,E",Needs EIA actual vs forecast numbers
+CR34:CRUDEOIL,CR34,Inventory Surprise Reversal,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR34,250000,feed not connected,"N,E",Needs EIA actual vs forecast numbers
+CR35:CRUDEOIL,CR35,Pre-Event Vol Compression,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR35,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"E,U,O",Range compression in 60 min before EIA; break entry
+CR36:CRUDEOIL,CR36,Post-Event Vol Expansion,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Same as CR22,"E,U,O",Same as CR22
+CR37:CRUDEOIL,CR37,Event Reaction Stabilisation,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR37,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"E,U,O",Enter 15 min after EIA on first pullback in reaction direction
+CR38:CRUDEOIL,CR38,Global Session-to-MCX Transfer,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR38,250000,feed not connected,X,Needs global session prices
+CR39:CRUDEOIL,CR39,Crude Futures Basis Change,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR39,250000,feed not connected,"U,X",Needs spot/global reference
+CR40:CRUDEOIL,CR40,News-Driven Trend Exhaustion,CRUDEOIL,WAITING FOR DATA,L-CRUDEOIL-CR40,250000,feed not connected,N,Needs news feed
+CR41:CRUDEOIL,CR41,Crude ATM Momentum Buying,CRUDEOIL,DUPLICATE / SHARED IMPLEMENTATION,,,no own book; Default vehicle of crude books,"U,O",Default vehicle of crude books
+CR42:CRUDEOIL,CR42,Crude ITM Delta Buying,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR42,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G",As F127
+CR43:CRUDEOIL,CR43,Crude OTM Gamma Buying,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR43,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,O,G",As F128
+CR44:CRUDEOIL,CR44,Crude Premium Breakout,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR44,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,As F133
+CR45:CRUDEOIL,CR45,Crude IV Expansion,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR45,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",As F131
+CR46:CRUDEOIL,CR46,Crude Option Chain Shift,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR46,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OI,As F136
+CR47:CRUDEOIL,CR47,Crude Premium Pullback,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR47,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,As F134
+CR48:CRUDEOIL,CR48,Crude Expiry Momentum,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR48,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"O,G",As F138 on MCX expiry
+CR49:CRUDEOIL,CR49,Crude Futures-Options Confirmation,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR49,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),"U,OS",Futures break confirmed by premium making new 15-bar high
+CR50:CRUDEOIL,CR50,Crude Option Relative Strength,CRUDEOIL,WAITING FOR APPROVAL,L-CRUDEOIL-CR50,250000,stage 2 after rule/threshold approval (live-only data: available in forward paper),OS,As F135

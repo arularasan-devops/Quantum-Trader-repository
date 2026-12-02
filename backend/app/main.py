@@ -2109,15 +2109,58 @@ async def syed_books_signals(book: str | None = None, limit: int = 200) -> dict:
     return {"rows": syed_books.books().signals(book, limit)}
 
 
-BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-')",
-                 "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'"}
+
+@app.get("/api/lab-books")
+async def lab_books_summary() -> dict:
+    """PAPER Option Buying Lab: every L- book (active or idle with its reason), policy v1."""
+    from app.engine import lab_books
+
+    return lab_books.books().summary()
+
+
+@app.get("/api/lab-books/trades")
+async def lab_books_trades(book: str | None = None, status: str | None = None,
+                           page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=500)) -> dict:
+    from app.engine import lab_books
+
+    return lab_books.books().trades(book, status, page, page_size)
+
+
+@app.get("/api/lab-books/daily")
+async def lab_books_daily(book: str | None = None, days: int = 60) -> dict:
+    from app.engine import lab_books
+
+    return {"rows": lab_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/lab-books/signals")
+async def lab_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    from app.engine import lab_books
+
+    return {"rows": lab_books.books().signals(book, limit)}
+
+
+@app.get("/api/lab-books/analytics")
+async def lab_books_analytics(by: str = "strategy") -> dict:
+    from app.engine import lab_books
+
+    try:
+        return lab_books.books().analytics(by)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+# "all" includes the Option Lab (L-*); "paper" is the original Paper Books only.
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-')",
+                 "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'",
+                 "lab": "substr(book, 1, 2) = 'L-'"}
 
 
 @app.get("/api/books/export.csv")
 async def books_export_csv(kind: str = "trades", family: str = "all", book: str | None = None,
                            since: float | None = None, until: float | None = None) -> PlainTextResponse:
     """Every paper ledger (Paper / Strategy / Syed books) as CSV, read-only.
-    kind: trades | signals | daily; family: all | paper | strategy | syed; since/until: epoch s, until exclusive."""
+    kind: trades | signals | daily; family: all (incl. Option Lab) | paper | strategy | syed | lab;
+    since/until: epoch s, until exclusive."""
     import csv
     import io
 
@@ -2125,7 +2168,7 @@ async def books_export_csv(kind: str = "trades", family: str = "all", book: str 
     from app.journal.store import session_date
 
     if kind not in ("trades", "signals", "daily") or family not in BOOK_FAMILIES:
-        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed")
+        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed|lab")
     table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
                          "signals": ("jr_book_signals", "ts", "ts, book"),
                          "daily": ("jr_book_daily", "day", "day, book")}[kind]

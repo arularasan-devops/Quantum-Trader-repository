@@ -893,6 +893,11 @@ class Settings(BaseSettings):
     syed_books_instruments: str = "NIFTY,SENSEX"
     syed_books_capital: float = 250000.0
     syed_books_risk_pct: float = 1.0
+    # PAPER Option Buying Lab (engine/lab_books.py): one ₹2.5L L- book per catalogue
+    # strategy and instrument, forward paper on the live feed under the frozen Lab
+    # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
+    lab_books_enabled: bool = False
+    lab_books_capital: float = 250000.0
     syed_gap_min_pct: float = 0.25
     # v3.5.35: SELL research book — margin blocked per short lot, % of strike x lot size.
     paper_sell_margin_pct: float = 15.0
