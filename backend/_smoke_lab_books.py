@@ -432,7 +432,114 @@ try:
 except Exception as e:  # noqa: BLE001
     check("read app/main.py BOOK_FAMILIES", False, repr(e))
 
-src = open(L.__file__).read() + open(R.__file__).read() + open(R._ext.__file__).read()
+# ------------------------------------------------------------ option-series detectors (lab_rules_opt)
+O = R._opt
+np_ = R.np
+
+
+def oseries(n=40, c=None, h=None, l=None, o=None, iv=0.15, delta=0.5, dv=100.0, bid=99.75, ask=100.25, bsz=100.0, asz=100.0):
+    c = np_.full(n, 100.0) if c is None else np_.asarray(c, dtype=float)
+    n = len(c)
+    h = c + 0.5 if h is None else np_.asarray(h, dtype=float)
+    l = c - 0.5 if l is None else np_.asarray(l, dtype=float)  # noqa: E741
+    o = c.copy() if o is None else np_.asarray(o, dtype=float)
+    f = lambda v: np_.full(n, float(v)) if np_.isscalar(v) else np_.asarray(v, dtype=float)  # noqa: E731
+    vol = np_.cumsum(f(dv))
+    return O.OptS(np_.arange(n, dtype=float) + 1000, o, h, l, c, f(iv), f(delta), f(5000), vol, f(bid), f(ask), f(bsz), f(asz))
+
+
+def ubars(c, t0=T0, h=None, l=None):
+    c = np_.asarray(c, dtype=float)
+    return R.Bars(t0 + 60.0 * np_.arange(len(c)), c.copy(), c + 1 if h is None else h, c - 1 if l is None else l, c, np_.full(len(c), 1000.0))
+
+
+def octx(ce=None, pe=None, today=None, **extra):
+    x = R.Ctx("NIFTY", "NSE", 555, today if today is not None else ubars(np_.full(40, 25000.0)),
+              R.Bars(*(np_.array([]),) * 6), False, [], None)
+    x.opt = {"CE": ce if ce is not None else oseries(), "PE": pe if pe is not None else oseries(), **extra}
+    return x
+
+
+brk = np_.r_[np_.full(39, 100.0), 103.0]
+check("F133 premium breakout (spread <= 1%)", O.f133_premium_breakout(octx(oseries(c=brk))) == "CE")
+check("F133 no signal with a wide spread", O.f133_premium_breakout(octx(oseries(c=brk, bid=95.0, ask=105.0))) is None)
+check("F133 CE and PE together is no signal", O.f133_premium_breakout(octx(oseries(c=brk), oseries(c=brk))) is None)
+check("F133 needs 17 contiguous bars", O.f133_premium_breakout(octx(oseries(c=brk[-10:]))) is None)
+check("F135 CE-PE relative strength crosses +10 pts", O.f135_relative_strength(octx(oseries(c=np_.r_[np_.full(39, 100.0), 115.0]))) == "CE")
+check("F135 mirror for PE", O.f135_relative_strength(octx(None, oseries(c=np_.r_[np_.full(39, 100.0), 115.0]))) == "PE")
+check("F131 IV +2 pts with premium breakout", O.f131_iv_expansion(octx(oseries(c=brk, iv=np_.r_[np_.full(39, 0.15), 0.18]))) == "CE")
+check("F131 no signal without the IV rise", O.f131_iv_expansion(octx(oseries(c=brk))) is None)
+check("F129 delta +0.10 in 5 bars with premium up",
+      O.f129_delta_accel(octx(oseries(c=np_.r_[np_.full(39, 100.0), 104.0], delta=np_.r_[np_.full(39, 0.5), 0.62]))) == "CE")
+cc = np_.r_[np_.full(31, 100.0), 103.0]
+hh = np_.r_[np_.full(16, 103.0), np_.full(15, 100.5), 103.5]
+ll = np_.r_[np_.full(16, 97.0), np_.full(15, 99.5), 102.5]
+check("F142 premium compression then break", O.f142_premium_compression(octx(oseries(c=cc, h=hh, l=ll))) == "CE")
+check("F142 no compression, no signal", O.f142_premium_compression(octx(oseries(c=cc))) is None)
+check("F149 volume 3x, spread narrowing, premium up",
+      O.f149_liquidity_expansion(octx(oseries(c=brk, o=np_.r_[np_.full(39, 100.0), 100.0],
+                                              dv=np_.r_[np_.full(39, 100.0), 1000.0], bid=np_.r_[np_.full(39, 99.5), 99.9],
+                                              ask=np_.r_[np_.full(39, 100.5), 100.1]))) == "CE")
+check("D96 top-of-book bid/ask size >= 2 for 3 minutes, premium up",
+      O.d96_book_pressure(octx(oseries(c=brk, bsz=np_.r_[np_.full(37, 100.0), 300, 300, 300]))) == "CE")
+check("D96 no sizes published: no signal", O.d96_book_pressure(octx(oseries(c=brk, bsz=float("nan")))) is None)
+c140 = np_.r_[np_.full(10, 150.0), np_.full(29, 95.0), 115.0]
+check("F140 premium -30% then reclaims VWAP", O.f140_premium_reversal(octx(oseries(c=c140))) == "CE")
+c134 = np_.r_[np_.full(5, 100.0), [104, 107.2, 110.4, 113.6, 116.8, 120.0], np_.full(9, 117.0), 118.0]
+h134, l134 = c134 + 0.5, c134 - 0.5
+l134[-1] = 111.0
+o134 = c134.copy()
+o134[-1] = 112.0
+check("F134 premium pullback to VWAP holding 50% of the leg", O.f134_premium_pullback(octx(oseries(c=c134, h=h134, l=l134, o=o134))) == "CE")
+oim = [(1000 + i, 25100.0, 24900.0) for i in range(17)] + [(1017, 25100.0, 24950.0)]
+check("F136 put-OI strike moves up -> CE", O.f136_oi_shift(octx(oi_max=oim)) == "CE")
+check("F136 a gap in the OI minutes is no signal", O.f136_oi_shift(octx(oi_max=oim[:-1] + [(1019, 25100.0, 24950.0)])) is None)
+up = np_.r_[np_.full(39, 25000.0), 25030.0]
+t13 = T0 + (780 - 555) * 60
+check("F138 expiry day after 13:00, day-high break", O.f138_expiry_momentum(octx(today=ubars(up, t13), expiry_today=True)) == "CE")
+check("F138 not on a non-expiry day", O.f138_expiry_momentum(octx(today=ubars(up, t13), expiry_today=False)) is None)
+check("F138 not before 13:00", O.f138_expiry_momentum(octx(today=ubars(up, T0), expiry_today=True)) is None)
+c144 = np_.r_[np_.full(35, 100.0), [101, 102, 103, 104, 102.0]]
+check("F144 premium lagging delta x underlying move -> CE",
+      O.f144_delta_lag(octx(oseries(c=c144), today=ubars(np_.r_[np_.full(35, 25000.0), [25002, 25004, 25006, 25008, 25010]], h=None))) == "CE")
+check("F147 underlying new high, CE premium not -> PE", O.f147_divergence(octx(today=ubars(up))) == "PE")
+check("CR49 futures break confirmed by premium break -> CE", O.cr49_futures_premium_confirm(octx(oseries(c=brk), today=ubars(up))) == "CE")
+rng = np_.random.default_rng(7)
+walk = 25000 + np_.cumsum(rng.normal(0, 5, 40))
+walk[-1] = walk[:-1].max() + 20
+check("F146 breakout taken when IV <= realised vol", O.f146_iv_below_rv(octx(oseries(iv=0.01), today=ubars(walk))) == "CE")
+check("F146 skipped when IV > realised vol", O.f146_iv_below_rv(octx(oseries(iv=5.0), today=ubars(walk))) is None)
+check("option detectors return nothing without an option context",
+      all(f(R.Ctx("NIFTY", "NSE", 555, ubars(up), R.Bars(*(np_.array([]),) * 6), False, [], None)) is None
+          for f in O.OPT_DETECTORS.values()))
+check("option detectors registered (21 incl. CR aliases)", set(O.OPT_DETECTORS) <= set(R.DETECTORS) and len(O.OPT_DETECTORS) == 21)
+
+lo5 = L.LabBooks(Database(db_url()))
+t5 = int(NOW // 60) * 60 + 7200
+for i in range(20):
+    lo5._premium_bars([q(25050, "CE", 100.0 + i, None), q(25050, "PE", 100.0 - i * 0.5, None)], t5 + i * 60 + 5)
+lo5._premium_bars([], t5 + 20 * 60 + 1)
+
+
+class _Prov:
+    _spot = 25040.0
+
+    @staticmethod
+    def nearest_expiry():
+        return None
+
+
+class _St:
+    provider = _Prov()
+
+
+qd = {x.symbol: x for x in (q(25050, "CE", 119.0, None), q(25050, "PE", 90.0, None))}
+oc = lo5._opt_ctx(_St(), "NIFTY", L.session_date(t5), t5 + 19 * 60, qd)
+check("Lab builds the option series from its own premium bars (CE+PE, 20 bars, IV recorded)",
+      oc and len(oc.get("CE") or []) == 20 and len(oc.get("PE") or []) == 20 and oc["CE"].c[-1] == 119.0
+      and np_.isfinite(oc["CE"].iv).all(), oc and {k: len(v) for k, v in oc.items() if hasattr(v, "c")})
+
+src = open(L.__file__).read() + open(R.__file__).read() + open(R._ext.__file__).read() + open(R._opt.__file__).read()
 check("Lab has no broker/order path", not any(k in src for k in ("place_order", "execution.live", "smartapi",
                                                                   "jr_open_positions", "kill_switch")))
 check("switch is OFF by default", type(settings).model_fields["lab_books_enabled"].default is False)

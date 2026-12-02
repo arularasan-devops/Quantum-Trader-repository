@@ -81,14 +81,10 @@ def experimental_policy() -> list[str]:
 
 LAB_INSTRUMENTS = {"NIFTY", "SENSEX", "CRUDEOIL"}
 BUILDABLE = {"ACTIVE PAPER", "WAITING FOR APPROVAL"}
-_OPT = "needs a per-contract option series context (premium/IV/Greeks/OI/depth history per strike) the v1 engine does not build yet"
 NOT_IMPLEMENTED = {
-    **{k: _OPT for k in ("F129 F130 F131 F133 F134 F135 F136 F140 F142 F144 F146 F147 F149 D96 "
-                         "CR44 CR45 CR46 CR47 CR49 CR50").split()},
+    "F130": "needs a gamma ranking across expiries/strikes 'near expiry'; the chain carries only the nearest expiry's ATM window",
     **{k: "strike offset of a parent signal; the catalogue names no parent strategy"
        for k in ("F127", "F128", "CR42", "CR43")},
-    **{k: "expiry-day rule needs the contract expiry date and expiry-day detection (Angel chain has no expiry field in history)"
-       for k in ("F138", "CR48")},
     **{k: "two-leg long-premium structure; the v1 engine holds one leg per book"
        for k in ("S1", "S2", "S3", "S6", "S7", "S12")},
     **{k: "WAITING FOR DATA: needs a scheduled-event calendar feed (none available)"
@@ -99,6 +95,14 @@ NOT_IMPLEMENTED = {
     "E125": "needs other instruments' bars in the same context; BANKNIFTY is excluded from the Lab",
 }
 _SQ = {k: _hhmm(v) for k, v in POLICY["squareoff_ist"].items()}
+_OX = ("iv", "delta", "oi", "volume", "bid", "ask", "bid_size", "ask_size")
+
+
+def _f(v) -> float:
+    try:
+        return float(v) if v is not None else float("nan")
+    except (TypeError, ValueError):
+        return float("nan")
 
 LAB_DDL = [
     """CREATE TABLE IF NOT EXISTS lab_signal_context (
@@ -276,6 +280,8 @@ class LabBooks(StrategyBooks):
         self._once: set[tuple] = set()
         self._prem = PremiumBars()
         self._prem_seen: dict[str, float] = {}
+        self._ox: dict[str, dict[int, tuple]] = {}      # symbol -> minute -> last fresh fields
+        self._oimax: dict[tuple, list] = {}              # (inst, day) -> [(minute, CE k, PE k)]
         self._mae: dict[str, float] = {}
         self._hist: dict[tuple, list] = {}
         self._prev_missing: dict[str, bool] = {}
@@ -315,7 +321,10 @@ class LabBooks(StrategyBooks):
         if R.OVERRIDE_ERROR:
             return "WAITING FOR DATA", f"invalid QT_LAB_RULE_PARAMS, Lab idle: {R.OVERRIDE_ERROR}"
         if sid not in R.DETECTORS:
-            return "DETECTOR NOT IMPLEMENTED", NOT_IMPLEMENTED.get(sid, "detector not written yet")
+            why = NOT_IMPLEMENTED.get(sid, "detector not written yet")
+            if why.startswith("WAITING FOR DATA: "):
+                return "WAITING FOR DATA", why[len("WAITING FOR DATA: "):]
+            return "DETECTOR NOT IMPLEMENTED", why
         exp = R.experimental_params(sid) + experimental_policy()
         why = "experimental v1 C defaults: " + ", ".join(exp) if exp else "rule details are A/B only"
         return ("RUNNING" if self._enabled() else "READY (LAB OFF)"), why
@@ -395,6 +404,12 @@ class LabBooks(StrategyBooks):
                     continue   # the same cached quote is counted once, in the bar it arrived
                 self._prem_seen[q.symbol] = float(bts)
             done = self._prem.update(q.symbol, float(q.premium or 0), now if sim else float(bts))
+            mx = int((now if sim else float(bts)) // 60)
+            ox = self._ox.setdefault(q.symbol, {})
+            ox[mx] = tuple(_f(getattr(q, k, None)) for k in _OX)
+            if len(ox) > 50:
+                for k in sorted(ox)[:-45]:
+                    del ox[k]
             if done:
                 rows.append((q.symbol, done))
         rows += self._prem.finish(now)
@@ -446,6 +461,53 @@ class LabBooks(StrategyBooks):
         self._hist[key] = out
         return out
 
+    def _opt_ctx(self, st, inst: str, day: str, bar: int, quotes: dict) -> dict | None:
+        """Option series for lab_rules_opt: only built when a running book needs it."""
+        from app.engine.lab_rules_opt import OptS
+
+        books = [b for b in self._inst_books[inst] if self.active(b)]
+        if not books:
+            return None
+        sids = {self.meta[b]["strategy_id"] for b in books}
+        out: dict = {}
+        if sids & {"F138", "CR48"}:
+            try:
+                exp = st.provider.nearest_expiry()
+                out["expiry_today"] = bool(exp) and str(getattr(exp, "isoformat", lambda: exp)()) == day
+            except Exception:
+                out["expiry_today"] = False
+        if not sids & R.OPT_NEEDED:
+            return out
+        m = bar // 60
+        ce = {q.strike: q for q in quotes.values() if q.option_type.value == "CE" and q.strike and q.oi}
+        pe = {q.strike: q for q in quotes.values() if q.option_type.value == "PE" and q.strike and q.oi}
+        lst = self._oimax.setdefault((inst, day), [])
+        if not lst or lst[-1][0] != m:
+            lst.append((m, max(ce, key=lambda k: ce[k].oi) if ce else None,
+                        max(pe, key=lambda k: pe[k].oi) if pe else None))
+            del lst[:-60]
+        self._oimax = {k: v for k, v in self._oimax.items() if k[0] != inst or k[1] == day}
+        out["oi_max"] = lst
+        spot = float(getattr(st.provider, "_spot", 0) or 0)
+        for side in ("CE", "PE"):
+            qs = [q for q in quotes.values() if q.option_type.value == side and q.strike]
+            if spot <= 0 or not qs:
+                continue
+            sym = min(qs, key=lambda x: (abs(float(x.strike) - spot), float(x.strike))).symbol
+            bars = list(self._prem.done.get(sym) or [])
+            if not bars or bars[-1][0] != m:
+                continue
+            k = len(bars) - 1
+            while k > 0 and bars[k - 1][0] == bars[k][0] - 1 and session_date(bars[k - 1][0] * 60) == day:
+                k -= 1
+            bars = bars[k:]
+            ox = self._ox.get(sym, {})
+            ex = [ox.get(b[0], (float("nan"),) * len(_OX)) for b in bars]
+            col = lambda i: np.array([b[i] for b in bars], dtype=float)  # noqa: E731
+            xc = lambda i: np.array([e[i] for e in ex], dtype=float)  # noqa: E731
+            out[side] = OptS(col(0), col(1), col(2), col(3), col(4), *(xc(i) for i in range(len(_OX))))
+        return out
+
     def _save_day(self, inst: str, day: str, cs: list) -> None:
         self.db.execute(
             "INSERT INTO lab_day_levels (instrument, day, open, high, low, close, bars, feed_gap_min) "
@@ -490,6 +552,7 @@ class LabBooks(StrategyBooks):
                     bool(b3) and int(b3[-1][0]) + 180 == bar + 60,
                     self._prev_days(st, inst, day, o, c), R.Bars.of(insess),
                     prev_missing=self._prev_missing.get(inst, False))
+        ctx.opt = self._opt_ctx(st, inst, day, bar, quotes)
         mkt = None
         for bid in self._inst_books[inst]:
             if not self.active(bid):

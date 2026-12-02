@@ -77,6 +77,7 @@ class Ctx:
     prev_days: list = field(default_factory=list)   # [(day, Bars)] oldest -> newest, completed sessions
     mtf: Bars | None = None       # recent completed 1-min bars incl. earlier sessions (E101)
     prev_missing: bool = False    # the latest session was simulated/incomplete: no previous-day levels
+    opt: dict | None = None       # option series per side (lab_rules_opt), live chain only
 
     @property
     def prev(self) -> dict | None:
@@ -795,6 +796,14 @@ DETECTORS.update(_ext.EXT_DETECTORS)
 ALIASES.update(_ext.EXT_ALIASES)
 ONCE_PER_DAY |= _ext.EXT_ONCE
 PROVENANCE += _ext.EXT_PROVENANCE
+
+from app.engine import lab_rules_opt as _opt  # noqa: E402  (option-series detectors)
+
+DETECTORS.update(_opt.OPT_DETECTORS)
+ALIASES.update(_opt.OPT_ALIASES)
+ONCE_PER_DAY |= _opt.OPT_ONCE
+PROVENANCE += _opt.OPT_PROVENANCE
+OPT_NEEDED = set(_opt.OPT_DETECTORS) - {"F138", "CR48"}
 
 OVERRIDE_ERROR = ""
 try:
