@@ -11,8 +11,9 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
   const [to, setTo] = useState("");
   const [fam, setFam] = useState(family);
   const [book, setBook] = useState("");
-  const since = from ? Math.floor(new Date(`${from}T00:00:00`).getTime() / 1000) : null;
-  const until = to ? Math.floor(new Date(`${to}T00:00:00`).getTime() / 1000) + 86400 : null;
+  // Session days are IST dates: bound the range at IST midnight whatever the browser's zone.
+  const since = from ? Math.floor(new Date(`${from}T00:00:00+05:30`).getTime() / 1000) : null;
+  const until = to ? Math.floor(new Date(`${to}T00:00:00+05:30`).getTime() / 1000) + 86400 : null;
   const url = (kind: string) => {
     const q = [`kind=${kind}`, `family=${fam}`];
     if (book) q.push(`book=${encodeURIComponent(book)}`);
