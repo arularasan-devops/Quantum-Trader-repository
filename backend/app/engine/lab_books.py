@@ -714,7 +714,8 @@ class LabBooks(StrategyBooks):
             "c.trend, c.vol_state, c.vol_trend, c.tod_bucket, c.engine_regime FROM jr_book_trades t "
             "LEFT JOIN lab_trade_context x ON x.trade_id = t.trade_id "
             "LEFT JOIN lab_signal_context c ON c.signal_id = x.signal_id "
-            "WHERE substr(t.book, 1, 2) = 'L-' AND t.status = 'CLOSED' ORDER BY t.exit_ts")
+            "WHERE substr(t.book, 1, 2) = 'L-' AND t.status = 'CLOSED' AND c.rules_version = ? "
+            "ORDER BY t.exit_ts", (R.RULES_VERSION,))   # evidence is never pooled across rule versions
 
     @staticmethod
     def metrics(rows: list[dict]) -> dict:
