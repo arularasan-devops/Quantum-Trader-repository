@@ -303,14 +303,16 @@ class LabBooks(StrategyBooks):
         an implemented detector. Devin-chosen (C) details run as experimental v1 defaults;
         they stay labelled C and are never shown as user-approved."""
         r = self.meta.get(bid) or {}
-        return (r.get("lab_status") in BUILDABLE and r.get("instrument") in LAB_INSTRUMENTS
-                and r.get("strategy_id") in R.DETECTORS)
+        return (not R.OVERRIDE_ERROR and r.get("lab_status") in BUILDABLE
+                and r.get("instrument") in LAB_INSTRUMENTS and r.get("strategy_id") in R.DETECTORS)
 
     def effective_status(self, bid: str) -> tuple[str, str]:
         r = self.meta[bid]
         sid = r["strategy_id"]
         if r["lab_status"] in ("WAITING FOR DATA", "BLOCKED"):
             return "WAITING FOR DATA", r.get("reason_or_stage") or r.get("required_data") or ""
+        if R.OVERRIDE_ERROR:
+            return "WAITING FOR DATA", f"invalid QT_LAB_RULE_PARAMS, Lab idle: {R.OVERRIDE_ERROR}"
         if sid not in R.DETECTORS:
             return "DETECTOR NOT IMPLEMENTED", NOT_IMPLEMENTED.get(sid, "detector not written yet")
         exp = R.experimental_params(sid) + experimental_policy()

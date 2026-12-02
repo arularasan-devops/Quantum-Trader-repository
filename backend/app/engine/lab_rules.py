@@ -795,4 +795,12 @@ ALIASES.update(_ext.EXT_ALIASES)
 ONCE_PER_DAY |= _ext.EXT_ONCE
 PROVENANCE += _ext.EXT_PROVENANCE
 
-RULES_VERSION = _apply_overrides()
+OVERRIDE_ERROR = ""
+try:
+    RULES_VERSION = _apply_overrides()
+except Exception as _e:  # noqa: BLE001  (a bad override must never stop the backend)
+    import logging
+
+    OVERRIDE_ERROR = f"{type(_e).__name__}: {_e}"
+    logging.getLogger(__name__).error("QT_LAB_RULE_PARAMS ignored, Lab idle: %s", OVERRIDE_ERROR)
+    RULES_VERSION = "v1-invalid-overrides"
