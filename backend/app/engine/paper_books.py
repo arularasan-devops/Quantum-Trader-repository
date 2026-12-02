@@ -252,7 +252,8 @@ def entry_block(instrument: str, entry: float, bid: float, ask: float,
 
 
 class PaperBooks:
-    scope_sql = "substr(book, 1, 2) NOT IN ('S-', 'Y-')"  # strategy (S-*) / Syed (Y-*) books have their own boards
+    # strategy (S-*), Syed (Y-*) and Option Lab (L-*) books have their own boards
+    scope_sql = "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-')"
 
     def __init__(self, db: Database | None = None, specs: list[str] | None = None) -> None:
         self.db = db or Database()

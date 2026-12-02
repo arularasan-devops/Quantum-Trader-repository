@@ -44,6 +44,7 @@ import ReportsBoard from "@/components/ReportsBoard";
 import PaperBooksBoard from "@/components/PaperBooksBoard";
 import StrategyBooksBoard from "@/components/StrategyBooksBoard";
 import BooksCsvDownloads from "@/components/BooksCsvDownloads";
+import LabBooksBoard from "@/components/LabBooksBoard";
 import CommandCenter from "@/components/CommandCenter";
 import QuantumSignal from "@/components/QuantumSignal";
 import TopMovers from "@/components/TopMovers";
@@ -555,6 +556,7 @@ export default function Page() {
           </div>
           <StrategyBooksBoard />
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
+          <LabBooksBoard />
           <PaperBooksBoard />
         </div>
       ) : view === "reports" ? (

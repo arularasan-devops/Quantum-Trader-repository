@@ -50,6 +50,7 @@ from app.engine import learning as learn
 from app.engine import paper_books
 from app.engine import strategy_books
 from app.engine import syed_books
+from app.engine import lab_books
 from app.engine import paper_positions
 from app.engine import recovery as rec_eng
 from app.engine import risk_v2
@@ -2502,6 +2503,7 @@ class AppState:
         paper_books.on_tick(self, decision, chain, now)
         strategy_books.on_tick(self, decision, chain, now)
         syed_books.on_tick(self, decision, chain, now)
+        lab_books.on_tick(self, decision, chain, now)
 
         # Phase 23 — the break-even hurdle shadow. It runs AFTER the auto-trader
         # has decided, records this BUY opportunity with the measured book, and
