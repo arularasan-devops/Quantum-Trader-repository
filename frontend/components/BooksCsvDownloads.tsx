@@ -27,8 +27,7 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
     <span className="inline-flex items-center gap-1.5 flex-wrap">
       {!fixedFamily && (
         <select value={fam} onChange={(e) => { setFam(e.target.value as typeof family); setBook(""); }} className={input}>
-          <option value="all">All paper books (incl. Option Lab)</option>
-          <option value="paper">Paper Books</option>
+          <option value="all">All paper books</option>
           <option value="strategy">Strategy Books</option>
           <option value="syed">Syed Lab</option>
           <option value="lab">Option Lab</option>
@@ -45,14 +44,8 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
       <span className="text-xs text-white/40">to</span>
       <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={input} title="To date (inclusive)" />
       <a href={url("trades")} target="_blank" rel="noreferrer" className={link}>Trades CSV</a>
-      {fam === "paper" ? (
-        <span className="text-xs text-white/40">Paper Books keep trades only (no signal journal / daily report)</span>
-      ) : (
-        <>
-          <a href={url("signals")} target="_blank" rel="noreferrer" className={link}>Signals CSV</a>
-          <a href={url("daily")} target="_blank" rel="noreferrer" className={link}>Daily CSV</a>
-        </>
-      )}
+      <a href={url("signals")} target="_blank" rel="noreferrer" className={link}>Signals CSV</a>
+      <a href={url("daily")} target="_blank" rel="noreferrer" className={link}>Daily CSV</a>
     </span>
   );
 }
