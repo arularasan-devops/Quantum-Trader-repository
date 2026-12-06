@@ -1,0 +1,130 @@
+"""Smoke: QT_LIVE_AUTO_STRATEGIES (LIVE strategy allowlist, fail closed), QT_AUTO_TRADE_OPEN_BLOCK_INSTRUMENTS
+(first-15-minute block per instrument, also with the pullback engine) and the Option Lab summary SQL.
+No broker: buy() is replaced by a recorder. Run: cd backend && python _smoke_live_ignition_only.py"""
+import calendar
+import os
+import re
+import tempfile
+
+os.environ["QT_DATA_DIR"] = tempfile.mkdtemp(prefix="qt_live_ign_")
+os.environ.pop("QT_DB_URL", None)
+
+from app.config import settings  # noqa: E402
+from app.models import Decision, OptionType, OrderResult, Signal  # noqa: E402
+from app.state import AppState  # noqa: E402
+
+FAIL = []
+
+
+def check(name, cond, info=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else f" — {info}"))
+    if not cond:
+        FAIL.append(name)
+
+
+def ist(h, mi):
+    return calendar.timegm((2026, 12, 7, h, mi, 0)) - 19800
+
+
+def dec(sym, prem, trig, trigs=()):
+    return Decision(signal=Signal.BUY, confidence=90.0, signal_strength=90.0, trade_quality="A",
+                    recommended_option=sym, option_type=OptionType.CALL, current_premium=prem,
+                    spot_price=7900.0, stop_loss=prem * 0.92, target1=prem * 1.11, target2=prem * 1.2,
+                    target3=prem * 1.3, entry_trigger=trig, entry_triggers=list(trigs) or [trig],
+                    premium_momentum=1.0, buy_trap_prob=0.0, premium_health="HEALTHY", reasons=["smoke"])
+
+
+f = type(settings).model_fields
+check("allowlist default off", f["live_auto_strategies"].default == "")
+check("open-block list default empty", f["auto_trade_open_block_instruments"].default == "")
+
+st = AppState(instrument="CRUDEOIL")
+st.tick()
+blk = st._live_strategy_block
+settings.live_auto_strategies = ""
+check("empty allowlist: nothing blocked", blk(["MOMENTUM"]) is None)
+settings.live_auto_strategies = "IGNITION"
+check("IGNITION allowed", blk(["IGNITION"]) is None)
+check("IGNITION among several triggers allowed", blk(["PULLBACK", "IGNITION"]) is None)
+check("MOMENTUM blocked", blk(["MOMENTUM"]) is not None)
+check("no trigger blocked", blk([]) is not None)
+check("GAPUP blocked unless listed", blk(["GAPUP"]) is not None)
+check("ZERO_TO_HERO blocked unless listed", blk(["ZERO_TO_HERO"]) is not None)
+settings.live_auto_strategies = "IGNITON"
+check("typo fails closed (even IGNITION blocked)", blk(["IGNITION"]) is not None)
+settings.live_auto_strategies = " , "
+check("blank list fails closed", blk(["IGNITION"]) is not None)
+
+# --- _auto_trade wiring, LIVE armed but buy() replaced: nothing can reach Angel
+settings.auto_trade_enabled = True
+settings.auto_trade_min_confidence = 0.0
+settings.auto_trade_strategy_gate = False
+settings.opportunity_gate_enabled = False
+settings.late_entry_mode = "off"
+calls = []
+
+
+def fake_buy(sym, lots=1, confirm=False, manual=False, **kw):
+    calls.append((sym, lots, confirm))
+    return OrderResult(ok=False, mode="paper", side="BUY", option_symbol=sym, lots=lots, message="smoke")
+
+
+def run(trig, trigs=(), inst="CRUDEOIL", now=None, live=True):
+    s = AppState(instrument=inst)
+    s.tick()
+    q = min((o for o in s.provider.option_chain() if o.premium >= 30), key=lambda o: o.premium)
+    s.buy = fake_buy
+    s._auto_live_armed = lambda: live
+    calls.clear()
+    s._auto_trade(dec(q.symbol, q.premium, trig, trigs), False, int(now or ist(12, 0)))
+    return s
+
+
+settings.live_auto_strategies = "IGNITION"
+s = run("MOMENTUM")
+check("LIVE MOMENTUM never reaches buy()", not calls and "QT_LIVE_AUTO_STRATEGIES" in (s._auto_last_action or ""),
+      s._auto_last_action)
+s = run("PULLBACK", ["PULLBACK", "MOMENTUM"])
+check("LIVE PULLBACK/MOMENTUM never reaches buy()", not calls, s._auto_last_action)
+s = run("IGNITION")
+check("LIVE IGNITION is not stopped by the allowlist", "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""),
+      s._auto_last_action)
+s = run("MOMENTUM", live=False)
+check("PAPER is not affected by the LIVE allowlist", "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""),
+      s._auto_last_action)
+settings.live_auto_strategies = "IGNITON"
+s = run("IGNITION")
+check("typo: LIVE IGNITION blocked too", not calls, s._auto_last_action)
+settings.live_auto_strategies = "IGNITION"
+
+# --- first-15-minute block (pullback engine on, as in LIVE defaults)
+settings.auto_trade_pullback_engine = True
+settings.auto_trade_live_pullback_engine = True
+settings.auto_trade_no_entry_open_minutes = 15.0
+settings.auto_trade_open_block_instruments = "SENSEX,CRUDEOIL"
+s = run("IGNITION", now=ist(9, 5))
+check("CRUDEOIL 09:05 (MCX open 09:00) blocked", not calls and "first 15" in (s._auto_last_action or ""),
+      s._auto_last_action)
+s = run("IGNITION", now=ist(9, 15))
+check("CRUDEOIL 09:15 not blocked by the opening window", "first 15" not in (s._auto_last_action or ""),
+      s._auto_last_action)
+s = run("IGNITION", inst="NIFTY", now=ist(9, 20))
+check("NIFTY 09:20 not in list: not blocked", "first 15" not in (s._auto_last_action or ""), s._auto_last_action)
+s = run("IGNITION", inst="SENSEX", now=ist(9, 20))
+check("SENSEX 09:20 blocked", not calls and "first 15" in (s._auto_last_action or ""), s._auto_last_action)
+s = run("IGNITION", inst="SENSEX", now=ist(9, 30))
+check("SENSEX 09:30 free", "first 15" not in (s._auto_last_action or ""), s._auto_last_action)
+settings.auto_trade_open_block_instruments = ""
+s = run("IGNITION", now=ist(9, 5))
+check("empty list: engine path unchanged (no opening block)", "first 15" not in (s._auto_last_action or ""),
+      s._auto_last_action)
+
+# --- Option Lab summary SQL: no bare % (psycopg rejected '%l' -> HTTP 500 -> 'Failed to fetch')
+src = open("app/engine/lab_books.py").read()
+i = src.index("def summary(")
+body = src[i:src.index("rows = []", i)]
+check("lab summary SQL has no bare % placeholder", not re.search(r"%(?![%sbt])", body.replace("%%", "")),
+      re.findall(r"%.", body)[:5])
+
+print("ALL PASS" if not FAIL else f"{len(FAIL)} FAIL: {FAIL}")
+raise SystemExit(1 if FAIL else 0)

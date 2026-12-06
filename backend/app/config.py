@@ -363,6 +363,16 @@ class Settings(BaseSettings):
     # Comma list of instruments with NO re-entry / post-stop cooldown (e.g. "NIFTY,SENSEX"):
     # they may be bought again on the next signal after an exit. Empty = all wait.
     auto_trade_cooldown_exempt: str = ""
+    # LIVE Auto Buy strategy allowlist: comma list of entry triggers (e.g. "IGNITION"). Empty = off
+    # (QT_AUTO_TRADE_ALLOWED_TRIGGERS alone decides, as before). When set, a LIVE auto-buy reaches
+    # the broker only if its decision carries one of these triggers; gap-up / zero-to-hero LIVE buys
+    # need "GAPUP" / "ZERO_TO_HERO" listed. An unknown name blocks every LIVE auto-buy (fail closed).
+    # PAPER is never affected.
+    live_auto_strategies: str = ""
+    # Comma list of instruments that never auto-buy in the first auto_trade_no_entry_open_minutes of
+    # their own exchange session, even with the pullback engine on (which otherwise skips the opening
+    # window). Existing positions keep their normal exits. Empty = as before.
+    auto_trade_open_block_instruments: str = ""
     # A live auto-buy whose connection to Angel never opened (nothing sent) is
     # retried while the signal stays valid: wait this long, at most this many times.
     auto_trade_unsent_retry_sec: float = 15.0
