@@ -883,7 +883,7 @@ class Settings(BaseSettings):
     # same gated signals with its own capital, lots, exits, day lock and ledger
     # (jr_book_trades). FULL = all lots free capital buys at the ask; RISK =
     # lots so (entry - stop) x qty <= paper_books_risk_pct of the book capital.
-    paper_books_enabled: bool = False
+    paper_books_enabled: bool = True
     paper_books: list[str] = [
         "500000:FULL", "500000:RISK", "1000000:FULL",
         "1000000:RISK", "1500000:FULL", "1500000:RISK",
