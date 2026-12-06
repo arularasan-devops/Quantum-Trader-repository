@@ -556,6 +556,7 @@ export default function Page() {
           </div>
           <StrategyBooksBoard />
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
+          <StrategyBooksBoard api="/api/research-books" title="Research candidates (paper)" flag="QT_RESEARCH_BOOKS_ENABLED" />
           <LabBooksBoard />
           <PaperBooksBoard />
         </div>
