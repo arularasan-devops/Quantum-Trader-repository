@@ -8,6 +8,9 @@ import tempfile
 
 os.environ["QT_DATA_DIR"] = tempfile.mkdtemp(prefix="qt_live_ign_")
 os.environ.pop("QT_DB_URL", None)
+# Never a real feed or order, even when run inside a LIVE container.
+os.environ.update(QT_TRADE_MODE="paper", QT_PAPER_MODE="true", QT_DATA_PROVIDER="simulated",
+                  QT_AUTO_TRADE_ENABLED="false", QT_AUTO_TRADE_ALLOW_LIVE="false")
 
 from app.config import settings  # noqa: E402
 from app.models import Decision, OptionType, OrderResult, Signal  # noqa: E402
@@ -39,6 +42,8 @@ check("allowlist default off", f["live_auto_strategies"].default == "")
 check("open-block list default empty", f["auto_trade_open_block_instruments"].default == "")
 
 st = AppState(instrument="CRUDEOIL")
+if type(st.provider).__name__ != "SimulatedProvider" or settings.auto_trade_allow_live:
+    raise SystemExit(f"refusing to run: provider {type(st.provider).__name__} is not simulated")
 st.tick()
 blk = st._live_strategy_block
 settings.live_auto_strategies = ""
@@ -56,7 +61,6 @@ settings.live_auto_strategies = " , "
 check("blank list fails closed", blk(["IGNITION"]) is not None)
 
 # --- _auto_trade wiring, LIVE armed but buy() replaced: nothing can reach Angel
-settings.auto_trade_enabled = True
 settings.auto_trade_min_confidence = 0.0
 settings.auto_trade_strategy_gate = False
 settings.opportunity_gate_enabled = False
@@ -71,9 +75,12 @@ def fake_buy(sym, lots=1, confirm=False, manual=False, **kw):
 
 def run(trig, trigs=(), inst="CRUDEOIL", now=None, live=True):
     s = AppState(instrument=inst)
-    s.tick()
-    q = min((o for o in s.provider.option_chain() if o.premium >= 30), key=lambda o: o.premium)
+    assert type(s.provider).__name__ == "SimulatedProvider"
     s.buy = fake_buy
+    settings.auto_trade_enabled = False
+    s.tick()
+    settings.auto_trade_enabled = True
+    q = min((o for o in s.provider.option_chain() if o.premium >= 30), key=lambda o: o.premium)
     s._auto_live_armed = lambda: live
     calls.clear()
     s._auto_trade(dec(q.symbol, q.premium, trig, trigs), False, int(now or ist(12, 0)))
@@ -84,6 +91,7 @@ settings.live_auto_strategies = "IGNITION"
 s = run("MOMENTUM")
 check("LIVE MOMENTUM never reaches buy()", not calls and "QT_LIVE_AUTO_STRATEGIES" in (s._auto_last_action or ""),
       s._auto_last_action)
+check("rejected MOMENTUM does not consume the episode", s._auto_last_key is None, str(s._auto_last_key))
 s = run("PULLBACK", ["PULLBACK", "MOMENTUM"])
 check("LIVE PULLBACK/MOMENTUM never reaches buy()", not calls, s._auto_last_action)
 s = run("IGNITION")
