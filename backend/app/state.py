@@ -4289,7 +4289,6 @@ class AppState:
             if sblock:
                 self._auto_last_action = f"AUTO SKIP {opt}: {sblock}"
                 self._auto_last_action_ts = now
-                self._auto_last_key = key
                 exec_funnel.blocked(
                     "SIGNAL", "LIVE_STRATEGY_NOT_ALLOWED", instrument=self._instrument, option=opt,
                     value=decision.entry_trigger or "none", threshold=settings.live_auto_strategies,
