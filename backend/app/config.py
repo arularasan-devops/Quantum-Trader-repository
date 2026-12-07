@@ -365,7 +365,7 @@ class Settings(BaseSettings):
     auto_trade_cooldown_exempt: str = ""
     # LIVE Auto Buy strategy allowlist: comma list of entry triggers (e.g. "IGNITION"). Empty = off
     # (QT_AUTO_TRADE_ALLOWED_TRIGGERS alone decides, as before). When set, a LIVE auto-buy reaches
-    # the broker only if its decision carries one of these triggers; gap-up / zero-to-hero LIVE buys
+    # the broker only if its top setup (decision.entry_trigger) is one of these; gap-up / zero-to-hero LIVE buys
     # need "GAPUP" / "ZERO_TO_HERO" listed. An unknown name blocks every LIVE auto-buy (fail closed).
     # PAPER is never affected.
     live_auto_strategies: str = ""
