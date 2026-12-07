@@ -126,6 +126,30 @@ check("LIVE: held IGNITION plan relabelled SUPERTREND is allowed",
 s = run_held("IGNITION", "SUPERTREND", ["SUPERTREND"])
 check("LIVE: held IGNITION plan whose setup stopped firing never reaches buy()", not calls
       and "no longer fires" in (s._auto_last_action or ""), s._auto_last_action)
+def run_replan(plan_trig, tick_trig, live=True):
+    s = AppState(instrument="CRUDEOIL")
+    settings.auto_trade_enabled = False
+    s.tick()
+    q = min((o for o in s.provider.option_chain() if o.premium >= 30), key=lambda o: o.premium)
+    s._auto_live_armed = lambda: live
+    s._committed, s._plan_trigger = dec(q.symbol, q.premium, plan_trig), plan_trig
+    s._committed_at = 0.0
+    raw = dec(q.symbol, q.premium, tick_trig, [tick_trig, plan_trig])
+    raw.stop_loss = round(q.premium * 0.95, 2)
+    out = s._stabilize(raw, False, 1000.0)
+    settings.auto_trade_enabled = True
+    return s, out, raw
+
+
+s, out, raw = run_replan("PULLBACK", "IGNITION")
+check("LIVE: held PULLBACK plan is replaced by a fresh IGNITION-led plan",
+      s._plan_trigger == "IGNITION" and out.stop_loss == raw.stop_loss, (s._plan_trigger, out.stop_loss))
+s, out, raw = run_replan("PULLBACK", "IGNITION", live=False)
+check("PAPER: held PULLBACK plan kept (unchanged)", s._plan_trigger == "PULLBACK" and out.stop_loss != raw.stop_loss,
+      (s._plan_trigger, out.stop_loss))
+s, out, raw = run_replan("IGNITION", "SUPERTREND")
+check("LIVE: held IGNITION plan is not replaced by a SUPERTREND-led one", s._plan_trigger == "IGNITION",
+      s._plan_trigger)
 s = run("IGNITION")
 check("LIVE IGNITION is not stopped by the allowlist", "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""),
       s._auto_last_action)

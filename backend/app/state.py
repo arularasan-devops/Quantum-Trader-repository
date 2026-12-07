@@ -2699,6 +2699,8 @@ class AppState:
 
         if raw.signal == self._committed.signal:
             self._pending_signal = None
+            if self._live_replan(raw, in_pos):
+                return self._commit(raw, now)
             return self._refresh(raw, now)
 
         if urgent:
@@ -2715,6 +2717,21 @@ class AppState:
         if now - self._pending_since >= settings.signal_confirm_seconds:
             return self._commit(raw, now)
         return self._refresh(raw, now)
+
+    def _live_replan(self, raw: Decision, in_pos: bool) -> bool:
+        """LIVE allowlist only: a held BUY plan from a setup LIVE may not buy is replaced
+        by this tick's plan once an allowed setup leads it, so LIVE buys on that setup's
+        own stop/targets. PAPER (not armed for LIVE) keeps the held plan as before."""
+        if in_pos or raw.signal != Signal.BUY or not self._auto_live_armed():
+            return False
+        held = (getattr(self, "_plan_trigger", None) or "").upper()
+        fresh = (raw.entry_trigger or "").upper()
+        if not fresh or fresh == held:
+            return False
+        if self._live_strategy_block([held]) is None or self._live_strategy_block([fresh]) is not None:
+            return False
+        return bool(raw.recommended_option) and not plan_validity.unusable(
+            raw.current_premium, raw.stop_loss, raw.target1)
 
     def _commit(self, raw: Decision, now: float) -> Decision:
         self._committed = raw.model_copy(deep=True)
