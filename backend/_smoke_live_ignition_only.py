@@ -102,6 +102,27 @@ check("LIVE: SUPERTREND top setup with IGNITION co-firing never reaches buy()", 
 s = run("IGNITION", ["IGNITION", "SUPERTREND"])
 check("LIVE: IGNITION top setup with SUPERTREND co-firing is allowed",
       "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""), s._auto_last_action)
+def run_held(plan_trig, tick_trig):
+    s = AppState(instrument="CRUDEOIL")
+    s.buy = fake_buy
+    settings.auto_trade_enabled = False
+    s.tick()
+    settings.auto_trade_enabled = True
+    q = min((o for o in s.provider.option_chain() if o.premium >= 30), key=lambda o: o.premium)
+    s._auto_live_armed = lambda: True
+    d = dec(q.symbol, q.premium, tick_trig, [tick_trig, plan_trig])
+    s._committed, s._plan_trigger = d, plan_trig
+    calls.clear()
+    s._auto_trade(d, False, int(ist(12, 0)))
+    return s
+
+
+s = run_held("SUPERTREND", "IGNITION")
+check("LIVE: held SUPERTREND plan relabelled IGNITION never reaches buy()", not calls
+      and "QT_LIVE_AUTO_STRATEGIES" in (s._auto_last_action or ""), s._auto_last_action)
+s = run_held("IGNITION", "SUPERTREND")
+check("LIVE: held IGNITION plan relabelled SUPERTREND is allowed",
+      "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""), s._auto_last_action)
 s = run("IGNITION")
 check("LIVE IGNITION is not stopped by the allowlist", "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""),
       s._auto_last_action)
