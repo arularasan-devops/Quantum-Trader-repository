@@ -4287,9 +4287,15 @@ class AppState:
                     return
                 lots = int(dyn["lots"])
         if live:
-            # the setup that produced the held stop/targets, not this tick's top trigger
-            top = getattr(self, "_plan_trigger", None) if decision is self._committed else None
-            sblock = self._live_strategy_block([top or decision.entry_trigger or ""])
+            # the setup that produced the held stop/targets, and it must still fire this tick
+            top = (getattr(self, "_plan_trigger", None) if decision is self._committed else None) \
+                or decision.entry_trigger or ""
+            sblock = self._live_strategy_block([top])
+            firing = {str(t).upper() for t in (decision.entry_triggers or []) if t}
+            if decision.entry_trigger:
+                firing.add(str(decision.entry_trigger).upper())
+            if not sblock and (settings.live_auto_strategies or "").strip() and top.upper() not in firing:
+                sblock = f"held {top} setup no longer fires ({'/'.join(sorted(firing)) or 'none'})"
             if sblock:
                 self._auto_last_action = f"AUTO SKIP {opt}: {sblock}"
                 self._auto_last_action_ts = now
