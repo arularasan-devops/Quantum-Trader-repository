@@ -2721,6 +2721,7 @@ class AppState:
     def _commit(self, raw: Decision, now: float) -> Decision:
         self._committed = raw.model_copy(deep=True)
         self._committed_at = now
+        self._plan_trigger = raw.entry_trigger  # setup that produced the held stop/targets
         self._plan_at = now
         self._plan_version = 1
         return self._decorate(now)
@@ -2758,6 +2759,7 @@ class AppState:
             c.expected_holding_minutes = raw.expected_holding_minutes
             self._plan_at = now
             self._plan_version += 1
+            self._plan_trigger = raw.entry_trigger
         c.recovery_probability = raw.recovery_probability
         # The position-independent market scan and the reversal/flip hints are
         # re-evaluated every tick, so keep them live even while the main signal
@@ -4285,8 +4287,9 @@ class AppState:
                     return
                 lots = int(dyn["lots"])
         if live:
-            # top setup only: its stop/targets are the ones the order uses
-            sblock = self._live_strategy_block([decision.entry_trigger or ""])
+            # the setup that produced the held stop/targets, not this tick's top trigger
+            top = getattr(self, "_plan_trigger", None) if decision is self._committed else None
+            sblock = self._live_strategy_block([top or decision.entry_trigger or ""])
             if sblock:
                 self._auto_last_action = f"AUTO SKIP {opt}: {sblock}"
                 self._auto_last_action_ts = now
