@@ -73,7 +73,7 @@ export default function StrategyBooksBoard({ api = "/api/strategy-books", title 
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-xs text-white/50">Download</span>
-          <BooksCsvDownloads family={api.includes("syed") ? "syed" : "strategy"} books={(sum?.books || []).map((x) => x.book)} />
+          <BooksCsvDownloads family={api.includes("syed") ? "syed" : api.includes("research") ? "research" : "strategy"} books={(sum?.books || []).map((x) => x.book)} />
         </div>
         {err && <div className="mt-2 text-xs text-rose-400">{err}</div>}
         <div className="mt-3 flex flex-wrap gap-1">

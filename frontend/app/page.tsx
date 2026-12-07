@@ -41,7 +41,6 @@ import FuturesBoard from "@/components/FuturesBoard";
 import OptionsBoard from "@/components/OptionsBoard";
 import JournalBoard from "@/components/JournalBoard";
 import ReportsBoard from "@/components/ReportsBoard";
-import PaperBooksBoard from "@/components/PaperBooksBoard";
 import StrategyBooksBoard from "@/components/StrategyBooksBoard";
 import BooksCsvDownloads from "@/components/BooksCsvDownloads";
 import LabBooksBoard from "@/components/LabBooksBoard";
@@ -547,7 +546,7 @@ export default function Page() {
           
         </>
       ) : view === "books" ? (
-        /* Six parallel PAPER books (5L/10L/15L x FULL/RISK) on the same signals. */
+        /* PAPER boards: Strategy, Syed, research candidates and the Option Lab. */
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="card p-4 mx-3 mt-3 flex flex-wrap items-center gap-2">
             <div className="font-bold">Download paper journals</div>
@@ -556,8 +555,8 @@ export default function Page() {
           </div>
           <StrategyBooksBoard />
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
+          <StrategyBooksBoard api="/api/research-books" title="Research candidates (paper)" flag="QT_RESEARCH_BOOKS_ENABLED" />
           <LabBooksBoard />
-          <PaperBooksBoard />
         </div>
       ) : view === "reports" ? (
         /* Every BUY signal persisted in journal v2, executed or skipped, with reason. */

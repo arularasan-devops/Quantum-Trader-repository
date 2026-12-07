@@ -2109,6 +2109,38 @@ async def syed_books_signals(book: str | None = None, limit: int = 200) -> dict:
     return {"rows": syed_books.books().signals(book, limit)}
 
 
+@app.get("/api/research-books")
+async def research_books_summary() -> dict:
+    """PAPER Syed Lab books (ledger only, no orders; NIFTY/SENSEX by default)."""
+    from app.engine import research_books
+
+    return research_books.books().summary()
+
+
+@app.get("/api/research-books/trades")
+async def research_books_trades(book: str | None = None, status: str | None = None,
+                            page: int = 1, page_size: int = 200,
+                            since: float | None = None, until: float | None = None) -> dict:
+    from app.engine import research_books
+
+    return research_books.books().trades(book, status, max(1, page),
+                                     max(1, min(page_size, 1000)), since, until)
+
+
+@app.get("/api/research-books/daily")
+async def research_books_daily(book: str | None = None, days: int = 60) -> dict:
+    from app.engine import research_books
+
+    return {"rows": research_books.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/research-books/signals")
+async def research_books_signals(book: str | None = None, limit: int = 200) -> dict:
+    from app.engine import research_books
+
+    return {"rows": research_books.books().signals(book, limit)}
+
+
 
 @app.get("/api/lab-books")
 async def lab_books_summary() -> dict:
@@ -2150,9 +2182,9 @@ async def lab_books_analytics(by: str = "strategy") -> dict:
         raise HTTPException(400, str(e)) from e
 
 # "all" includes the Option Lab (L-*); "paper" is the original Paper Books only.
-BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-')",
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-', 'R-')",
                  "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'",
-                 "lab": "substr(book, 1, 2) = 'L-'"}
+                 "lab": "substr(book, 1, 2) = 'L-'", "research": "substr(book, 1, 2) = 'R-'"}
 
 
 @app.get("/api/books/export.csv")
@@ -2168,7 +2200,7 @@ async def books_export_csv(kind: str = "trades", family: str = "all", book: str 
     from app.journal.store import session_date
 
     if kind not in ("trades", "signals", "daily") or family not in BOOK_FAMILIES:
-        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed|lab")
+        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed|lab|research")
     table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
                          "signals": ("jr_book_signals", "ts", "ts, book"),
                          "daily": ("jr_book_daily", "day", "day, book")}[kind]
