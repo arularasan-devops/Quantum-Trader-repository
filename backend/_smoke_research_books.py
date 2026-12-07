@@ -105,6 +105,25 @@ check("max 2 entries per book per day", not eb.positions
 check("stale book is retried, not filled", R._try(st, "NIFTY", {"x": NS(**{**q("CE", 59.5, 60.0, k2).__dict__,
       "book_ts": T(1300) - 30})}, {**dict(item, book="R-ORB_NIFTY"), "t_close": T(1300)}, T(1300) + 5) == "stale")
 
+check("post-close book older than 5 s is retried, not filled", R._try(st, "NIFTY", {"x": NS(**{**q("CE", 59.5, 60.0, k2).__dict__,
+      "book_ts": T(1300) + 1})}, {**dict(item, book="R-ORB_NIFTY"), "t_close": T(1300)}, T(1300) + 70) == "stale")
+R._try(st, "NIFTY", {"x": q("CE", 59.5, 60.0, k2)}, {**dict(item, book="R-BRK_RETEST_SENSEX"), "t_close": T(1300)},
+       T(1301) + 20)
+p4 = R._by_id["R-BRK_RETEST_SENSEX"].positions.get("NIFTY")
+check("delayed fill: spot rules start at the fill minute, not the signal close",
+      p4 is not None and R._meta[p4.trade_id]["from_t"] == T(1301), p4 and R._meta[p4.trade_id])
+R.on_tick(st2, None, [NS(**{**q("CE", 1.0, 1.5, k2).__dict__, "book_ts": T(1515)})], T(1515) + 30)
+check("stale bid is never an exit price", "NIFTY" in R._by_id["R-BRK_RETEST_SENSEX"].positions)
+R.on_tick(st2, None, [q("CE", 61.0, 61.5, k2)], T(1515) + 31)
+check("fresh bid then squares off", "NIFTY" not in R._by_id["R-BRK_RETEST_SENSEX"].positions)
+R._by_id["R-ORB_NIFTY"].positions.clear()
+R._try(st, "NIFTY", {"x": q("CE", 99.5, 100.0)}, {**dict(item, book="R-ORB_NIFTY", exit="PEAK35"), "t_close": T(1400)},
+       T(1400) + 5)
+p5 = R._by_id["R-ORB_NIFTY"].positions.get("NIFTY")
+R.on_tick(st, None, [q("CE", 101.0, 101.5)], T(1401) + 5)
+R.on_tick(st, None, [q("CE", 130.0, 130.5)], T(1401) + 30)
+check("ORB peak only from the once-per-minute bid", p5.peak == 101.0 and p5.stop == 80.0, (p5.peak, p5.stop))
+
 PB = pb.PaperBooks(Database(url))
 check("R- rows not on the Paper Books board", PB.trades()["total"] == 0)
 check("journal + daily rows in DB", any(r["action"] == "TAKEN" for r in R.signals())

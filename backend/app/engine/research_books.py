@@ -34,6 +34,7 @@ from app.market.instruments import get_spec
 _log = logging.getLogger(__name__)
 
 PREFIX = "R-"
+MAX_QUOTE_AGE = 5.0   # seconds: an older bid/ask is never used as a fill
 O915, SQ, LAST_ENTRY = 9 * 60 + 15, 15 * 60 + 15, 14 * 60 + 30
 MIN_ASK, MAX_SPREAD, MAX_PER_DAY = 20.0, 0.03, 2
 BOOKS = {  # book -> (instrument, strategy, exit)
@@ -179,8 +180,9 @@ class ResearchBooks(StrategyBooks):
                 for p in [x for x in b.positions.values() if x.instrument == inst]:
                     q = quotes.get(p.option)
                     bid = float(getattr(q, "bid", 0) or 0) if q is not None else 0.0
-                    if bid <= 0:
-                        continue
+                    bts = getattr(q, "book_ts", None)
+                    if bid <= 0 or (bts is not None and now - float(bts) > MAX_QUOTE_AGE):
+                        continue   # a stale book is never an exit price; retried next tick
                     reason = self._session_exit(p, now) or self._manage(p, bid, cs, now)
                     if reason:
                         self._close(b, p, bid, reason, now)
@@ -193,12 +195,12 @@ class ResearchBooks(StrategyBooks):
         if not m:
             return None
         p.mark = bid
-        p.peak = max(p.peak, bid)
         if m["exit"] == "PEAK35":   # premium rule, one bid per minute as in the replay
             minute = int(now) // 60
             if m.get("last_min") == minute:
                 return None
             m["last_min"] = minute
+            p.peak = max(p.peak, bid)
             if bid > p.stop and p.peak >= p.entry * 1.10:
                 new = round(max(p.stop, p.peak - 0.35 * (p.peak - p.entry)), 2)
                 if new > p.stop:
@@ -208,6 +210,7 @@ class ResearchBooks(StrategyBooks):
             if bid <= p.stop:
                 return "PEAK TRAIL (kept 65%)" if m.get("trailing") else "STOP LOSS (20% premium)"
             return None
+        p.peak = max(p.peak, bid)
         dirn, spot, risk = m["dirn"], m["spot"], m["risk"]
         stop, best, moved, reason = m["sstop"], m.get("best", m["spot"]), False, None
         for c in cs:   # spot rules on each completed 1-minute candle since entry
@@ -299,7 +302,7 @@ class ResearchBooks(StrategyBooks):
         if q is None:
             return skip(f"no {want} quote at strike {k:g}")
         bts = getattr(q, "book_ts", None)
-        if bts is not None and float(bts) < item["t_close"]:
+        if bts is not None and (float(bts) < item["t_close"] or now - float(bts) > MAX_QUOTE_AGE):
             return "stale"
         bid, ask = float(q.bid or 0), float(q.ask or 0)
         if ask < MIN_ASK or bid <= 0 or (ask - bid) / ask > MAX_SPREAD:
@@ -312,7 +315,7 @@ class ResearchBooks(StrategyBooks):
                 return skip("structural stop is not beyond spot")
             stop = 0.0
             meta = {"exit": item["exit"], "dirn": item["dirn"], "spot": item["spot"], "sstop": item["ssl"],
-                    "risk": risk, "from_t": item["t_close"]}
+                    "risk": risk, "from_t": max(item["t_close"], int(now) // 60 * 60)}
             note = f" · spot {item['spot']:g}, spot stop {item['ssl']:g}"
         self._open_long(b, st, inst, q, stop, None, None, None, item["setup"], None, now, note)
         p = next((x for x in b.positions.values() if x.instrument == inst), None)
