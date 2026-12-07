@@ -4285,8 +4285,8 @@ class AppState:
                     return
                 lots = int(dyn["lots"])
         if live:
-            sblock = self._live_strategy_block(
-                list(decision.entry_triggers or []) + [decision.entry_trigger or ""])
+            # top setup only: its stop/targets are the ones the order uses
+            sblock = self._live_strategy_block([decision.entry_trigger or ""])
             if sblock:
                 self._auto_last_action = f"AUTO SKIP {opt}: {sblock}"
                 self._auto_last_action_ts = now

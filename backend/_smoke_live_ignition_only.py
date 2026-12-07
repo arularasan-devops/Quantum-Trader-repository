@@ -96,6 +96,12 @@ check("LIVE MOMENTUM never reaches buy()", not calls and "QT_LIVE_AUTO_STRATEGIE
 check("rejected MOMENTUM does not consume the episode", s._auto_last_key is None, str(s._auto_last_key))
 s = run("PULLBACK", ["PULLBACK", "MOMENTUM"])
 check("LIVE PULLBACK/MOMENTUM never reaches buy()", not calls, s._auto_last_action)
+s = run("SUPERTREND", ["SUPERTREND", "IGNITION"])
+check("LIVE: SUPERTREND top setup with IGNITION co-firing never reaches buy()", not calls
+      and "QT_LIVE_AUTO_STRATEGIES" in (s._auto_last_action or ""), s._auto_last_action)
+s = run("IGNITION", ["IGNITION", "SUPERTREND"])
+check("LIVE: IGNITION top setup with SUPERTREND co-firing is allowed",
+      "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""), s._auto_last_action)
 s = run("IGNITION")
 check("LIVE IGNITION is not stopped by the allowlist", "QT_LIVE_AUTO_STRATEGIES" not in (s._auto_last_action or ""),
       s._auto_last_action)
