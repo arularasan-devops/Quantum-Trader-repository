@@ -2699,6 +2699,8 @@ class AppState:
 
         if raw.signal == self._committed.signal:
             self._pending_signal = None
+            if self._live_replan(raw, in_pos):
+                return self._commit(raw, now)
             return self._refresh(raw, now)
 
         if urgent:
@@ -2716,9 +2718,25 @@ class AppState:
             return self._commit(raw, now)
         return self._refresh(raw, now)
 
+    def _live_replan(self, raw: Decision, in_pos: bool) -> bool:
+        """LIVE allowlist only: a held BUY plan from a setup LIVE may not buy is replaced
+        by this tick's plan once an allowed setup leads it, so LIVE buys on that setup's
+        own stop/targets. PAPER (not armed for LIVE) keeps the held plan as before."""
+        if in_pos or raw.signal != Signal.BUY or not self._auto_live_armed():
+            return False
+        held = (getattr(self, "_plan_trigger", None) or "").upper()
+        fresh = (raw.entry_trigger or "").upper()
+        if not fresh or fresh == held:
+            return False
+        if self._live_strategy_block([held]) is None or self._live_strategy_block([fresh]) is not None:
+            return False
+        return bool(raw.recommended_option) and not plan_validity.unusable(
+            raw.current_premium, raw.stop_loss, raw.target1)
+
     def _commit(self, raw: Decision, now: float) -> Decision:
         self._committed = raw.model_copy(deep=True)
         self._committed_at = now
+        self._plan_trigger = raw.entry_trigger  # setup that produced the held stop/targets
         self._plan_at = now
         self._plan_version = 1
         return self._decorate(now)
@@ -2756,6 +2774,7 @@ class AppState:
             c.expected_holding_minutes = raw.expected_holding_minutes
             self._plan_at = now
             self._plan_version += 1
+            self._plan_trigger = raw.entry_trigger
         c.recovery_probability = raw.recovery_probability
         # The position-independent market scan and the reversal/flip hints are
         # re-evaluated every tick, so keep them live even while the main signal
@@ -3108,6 +3127,25 @@ class AppState:
         except Exception:
             q = None
         return float(getattr(q, "ask", 0) or 0)
+
+    _LIVE_STRATEGY_NAMES = frozenset({"PULLBACK", "BREAKOUT_RETEST", "MOMENTUM", "IGNITION", "REVERSAL",
+                                      "SUPERTREND", "PATTERN", "GAPUP", "ZERO_TO_HERO"})
+
+    def _live_strategy_block(self, triggers) -> str | None:
+        """QT_LIVE_AUTO_STRATEGIES gate in front of every LIVE auto-buy; None = may be sent."""
+        raw = (settings.live_auto_strategies or "").strip()
+        if not raw:
+            return None
+        allowed = {x.strip().upper() for x in raw.split(",") if x.strip()}
+        bad = sorted(allowed - self._LIVE_STRATEGY_NAMES)
+        if bad or not allowed:
+            return (f"QT_LIVE_AUTO_STRATEGIES has unknown name(s) {','.join(bad) or raw!r}: "
+                    "every LIVE auto-buy is blocked")
+        got = {str(t).upper() for t in triggers if t}
+        if not got & allowed:
+            return (f"{'/'.join(sorted(got)) or 'none'} is not in QT_LIVE_AUTO_STRATEGIES "
+                    f"({','.join(sorted(allowed))})")
+        return None
 
     def _auto_live_armed(self) -> bool:
         """True only when the bot is fully armed to place REAL orders: live feed +
@@ -3735,7 +3773,9 @@ class AppState:
         open_block = account_risk.account.opening_window_block(
             now, account_risk.session_open_min(get_spec(self._instrument).exchange)
         )
-        if open_block and not eng:
+        _open_only = {x.strip().upper() for x in (settings.auto_trade_open_block_instruments or "").split(",")
+                      if x.strip()}
+        if open_block and (not eng or (self._instrument or "").upper() in _open_only):
             self._auto_last_action = f"AUTO WAIT {self._instrument}: {open_block}"
             self._auto_last_action_ts = now
             exec_funnel.blocked(
@@ -4233,7 +4273,6 @@ class AppState:
                 self._auto_last_action = (
                     f"AUTO SKIP {opt}: late entry ({'; '.join(le['reasons'])[:160]})")
                 self._auto_last_action_ts = now
-                self._auto_last_key = key
                 exec_funnel.blocked(
                     "RISK", "LATE_ENTRY", instrument=self._instrument, option=opt,
                     where="state.py:_auto_trade", reason="; ".join(le["reasons"])[:200],
@@ -4262,6 +4301,25 @@ class AppState:
                     )
                     return
                 lots = int(dyn["lots"])
+        if live:
+            # the setup that produced the held stop/targets, and it must still fire this tick
+            top = (getattr(self, "_plan_trigger", None) if decision is self._committed else None) \
+                or decision.entry_trigger or ""
+            sblock = self._live_strategy_block([top])
+            firing = {str(t).upper() for t in (decision.entry_triggers or []) if t}
+            if decision.entry_trigger:
+                firing.add(str(decision.entry_trigger).upper())
+            if not sblock and (settings.live_auto_strategies or "").strip() and top.upper() not in firing:
+                sblock = f"held {top} setup no longer fires ({'/'.join(sorted(firing)) or 'none'})"
+            if sblock:
+                self._auto_last_action = f"AUTO SKIP {opt}: {sblock}"
+                self._auto_last_action_ts = now
+                exec_funnel.blocked(
+                    "SIGNAL", "LIVE_STRATEGY_NOT_ALLOWED", instrument=self._instrument, option=opt,
+                    value=decision.entry_trigger or "none", threshold=settings.live_auto_strategies,
+                    where="state.py:_auto_trade", reason=sblock,
+                )
+                return
         exec_funnel.reached("EXECUTION")
         exec_funnel.reached("BROKER")
         res = self.buy(decision.recommended_option, lots=lots, confirm=live,
@@ -4418,6 +4476,10 @@ class AppState:
         if book.open_notional() + notional > settings.gapup_capital:
             self._gapup_skip(f"GAPUP SKIP {sym}: ₹{notional:,.0f} would exceed gap-up "
                              f"capital ₹{settings.gapup_capital:,.0f}", now)
+            return
+        sblock = self._live_strategy_block(["GAPUP"]) if live else None
+        if sblock:
+            self._gapup_skip(f"GAPUP SKIP {sym}: {sblock}", now)
             return
         # Record the intent BEFORE the order so a restart cannot re-buy it.
         if not book.open_trade(inst, {"symbol": sym, "lots": lots, "ts": float(now),
@@ -5183,7 +5245,8 @@ class AppState:
             and self._z2h_last_key != z.option_symbol
         ):
             live = self._auto_live_armed()
-            if not (self.is_live and not settings.auto_trade_allow_live):
+            if not (self.is_live and not settings.auto_trade_allow_live) and not (
+                    live and self._live_strategy_block(["ZERO_TO_HERO"])):
                 res = self.buy(z.option_symbol, lots=z.lots, confirm=live,
                                manual=False)
                 self._z2h_last_key = z.option_symbol

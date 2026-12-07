@@ -851,8 +851,8 @@ class LabBooks(StrategyBooks):
             by_book.setdefault(r["book"], []).append(r)
         sigs = {r["book"]: r for r in self.db.query(
             "SELECT book, COUNT(*) AS n, SUM(CASE WHEN action = 'TAKEN' THEN 1 ELSE 0 END) AS tk, "
-            "SUM(CASE WHEN action = 'SKIPPED' AND (reason LIKE '%lot%' OR reason LIKE '%risk%' "
-            "OR reason LIKE '%capital%' OR reason LIKE '%cash%') THEN 1 ELSE 0 END) AS rk "
+            "SUM(CASE WHEN action = 'SKIPPED' AND (reason LIKE '%%lot%%' OR reason LIKE '%%risk%%' "
+            "OR reason LIKE '%%capital%%' OR reason LIKE '%%cash%%') THEN 1 ELSE 0 END) AS rk "
             f"FROM jr_book_signals WHERE {self.scope_sql} GROUP BY book")}
         rows = []
         with self._lock:
