@@ -73,10 +73,12 @@ def fake_buy(sym, lots=1, confirm=False, manual=False, **kw):
     return OrderResult(ok=False, mode="paper", side="BUY", option_symbol=sym, lots=lots, message="smoke")
 
 
-def run(trig, trigs=(), inst="CRUDEOIL", now=None, live=True):
+def run(trig, trigs=(), inst="CRUDEOIL", now=None, live=True, late=None):
     s = AppState(instrument=inst)
     assert type(s.provider).__name__ == "SimulatedProvider"
     s.buy = fake_buy
+    if late is not None:
+        s._late_entry_check = lambda d, o: {"late": late, "reasons": ["LOW_REWARD_RISK: 0.63 < 1"]}
     settings.auto_trade_enabled = False
     s.tick()
     settings.auto_trade_enabled = True
@@ -104,6 +106,21 @@ settings.live_auto_strategies = "IGNITON"
 s = run("IGNITION")
 check("typo: LIVE IGNITION blocked too", not calls, s._auto_last_action)
 settings.live_auto_strategies = "IGNITION"
+
+# --- late entry: an enforced skip never consumes the episode; LIVE log-only still buys
+settings.late_entry_mode = "enforce"
+settings.late_entry_live = True
+s = run("IGNITION", late=True)
+check("LIVE late entry (enforce) skips the buy", not calls and "late entry" in (s._auto_last_action or ""),
+      s._auto_last_action)
+check("late-entry skip does not consume the episode", s._auto_last_key is None, str(s._auto_last_key))
+s = run("IGNITION", late=True, live=False)
+check("PAPER late-entry skip does not consume the episode", s._auto_last_key is None, str(s._auto_last_key))
+settings.late_entry_live = False
+s = run("IGNITION", late=True)
+check("QT_LATE_ENTRY_LIVE=false: LIVE late entry is log-only (buy reached)", len(calls) == 1,
+      s._auto_last_action)
+settings.late_entry_mode = "off"
 
 # --- first-15-minute block (pullback engine on, as in LIVE defaults)
 settings.auto_trade_pullback_engine = True

@@ -4256,7 +4256,6 @@ class AppState:
                 self._auto_last_action = (
                     f"AUTO SKIP {opt}: late entry ({'; '.join(le['reasons'])[:160]})")
                 self._auto_last_action_ts = now
-                self._auto_last_key = key
                 exec_funnel.blocked(
                     "RISK", "LATE_ENTRY", instrument=self._instrument, option=opt,
                     where="state.py:_auto_trade", reason="; ".join(le["reasons"])[:200],
