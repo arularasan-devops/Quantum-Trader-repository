@@ -908,6 +908,11 @@ class Settings(BaseSettings):
     # ledger only, no orders. Off unless QT_RESEARCH_BOOKS_ENABLED=true.
     research_books_enabled: bool = False
     research_books_capital: float = 250000.0
+    # PAPER EMA books (engine/ema_books.py): EMA 8/20 breakout (candle stop, 2R) and EMA 9/21
+    # crossover (-10% stop, +10% target) on the ATM option chart, own E-* book per setup and
+    # NIFTY/SENSEX/CRUDEOIL, 1 lot; ledger only, no orders. Off unless QT_EMA_BOOKS_ENABLED=true.
+    ema_books_enabled: bool = False
+    ema_books_capital: float = 250000.0
     # PAPER Option Buying Lab (engine/lab_books.py): one ₹2.5L L- book per catalogue
     # strategy and instrument, forward paper on the live feed under the frozen Lab
     # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
