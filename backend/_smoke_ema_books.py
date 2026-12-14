@@ -131,6 +131,10 @@ E._record(NS(provider=pv), "NIFTY", {"N1CE": q1, "N2CE": q2}, T(700))
 check("fresh contract recorded, carried (300 s old) contract skipped",
       E._m1["NIFTY"].get("N1CE", {}).get(700) == 50.0 and 700 not in E._m1["NIFTY"].get("N2CE", {}))
 
+q3 = mk("CE", float("nan"), T(701)); q3.symbol = "N1CE"
+E._record(NS(provider=pv), "NIFTY", {"N1CE": q3}, T(701))
+check("NaN premium is never recorded", 701 not in E._m1["NIFTY"].get("N1CE", {}))
+
 check("E- trades stay out of the general Paper Books scope", "'E-'" in eb.PaperBooks.scope_sql
       and E.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE " + eb.PaperBooks.scope_sql)["n"] == 0)
 

@@ -22,6 +22,8 @@ order path, no LIVE state. Off unless ``QT_EMA_BOOKS_ENABLED=true``.
 """
 from __future__ import annotations
 
+import math
+
 import logging
 import threading
 
@@ -168,7 +170,7 @@ class EmaBooks(StrategyBooks):
         m, series = ist_minutes(now), self._m1[inst]
         for q in quotes.values():
             px = float(getattr(q, "premium", 0) or 0)
-            if px <= 0:
+            if not math.isfinite(px) or px <= 0:
                 continue
             age = self._tick_age(st, inst, q.symbol, now)
             if age is None and getattr(getattr(st, "provider", None), "_token_age", None) is not None:
