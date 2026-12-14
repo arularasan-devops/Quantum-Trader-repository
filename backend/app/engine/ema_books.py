@@ -8,7 +8,8 @@ nearest-ATM CE/PE, one book per setup and instrument (NIFTY, SENSEX, CRUDEOIL), 
 * E-EMA921_<INST>  9/21 EMA crossover: the 9 EMA crosses above the 21 EMA on a completed bar.
                    Stop = entry - 10%, target = entry + 10% (1R).
 
-Bars: each 1-minute close is the last LTP the feed delivered in that minute; a 5-minute bar
+Bars: each 1-minute close is the last LTP the feed delivered in that minute (a contract the
+feed has not refreshed for 60 s records nothing, never its carried price); a 5-minute bar
 (aligned to the session open) needs at least 3 of its minutes and is used only once complete.
 EMAs/ATR restart each session (and after a backend restart), so no signal before the 7th bar.
 Entry at the ask of the first fresh quote after the bar close (spread <= 5%), one trade at a
@@ -37,6 +38,7 @@ PREFIX = "E-"
 MAX_QUOTE_AGE = 5.0   # seconds: an older bid/ask is never used as a fill
 MAX_SPREAD = 0.05
 MIN_BAR_MINUTES = 3
+MAX_TICK_AGE = 60.0   # seconds: a premium the feed has not refreshed is a carried price, not a minute close
 SETUPS = ("EMA820", "EMA921")
 INSTRUMENTS = ("NIFTY", "SENSEX", "CRUDEOIL")
 STRATEGIES = [f"{s}_{i}" for s in SETUPS for i in INSTRUMENTS]
@@ -112,6 +114,7 @@ class EmaBooks(StrategyBooks):
         self.realized: dict[str, float] = {}
         self._m1: dict[str, dict[str, dict[int, float]]] = {}   # inst -> symbol -> minute -> close
         self._day: dict[str, str] = {}
+        self._tok: dict[str, tuple] = {}
         self._bar: dict[str, tuple] = {}
         self._pending: dict[str, list] = {}
         self._load()
@@ -141,19 +144,38 @@ class EmaBooks(StrategyBooks):
         with self._lock:
             self._roll(now)
             quotes = {q.symbol: q for q in chain or []}
-            self._record(inst, quotes, now)
+            self._record(st, inst, quotes, now)
             self._exits(inst, quotes, now)
             self._entries(st, decision, quotes, now)
 
-    def _record(self, inst: str, quotes: dict, now: float) -> None:
+    def _tick_age(self, st, inst: str, symbol: str, now: float) -> float | None:
+        """Seconds since the feed last refreshed this contract; None when the provider has no clock."""
+        pv = getattr(st, "provider", None)
+        age = getattr(pv, "_token_age", None)
+        opts = getattr(pv, "_options", None)
+        if age is None or not opts:
+            return None
+        key = (id(opts), len(opts))
+        if self._tok.get(inst, (None,))[0] != key:
+            self._tok[inst] = (key, {o.symbol: o.token for o in opts})
+        tok = self._tok[inst][1].get(symbol)
+        return age(tok, now) if tok else None
+
+    def _record(self, st, inst: str, quotes: dict, now: float) -> None:
         day = session_date(now)
         if self._day.get(inst) != day:
             self._day[inst], self._m1[inst] = day, {}
         m, series = ist_minutes(now), self._m1[inst]
         for q in quotes.values():
             px = float(getattr(q, "premium", 0) or 0)
-            if px > 0:
-                series.setdefault(q.symbol, {})[m] = px
+            if px <= 0:
+                continue
+            age = self._tick_age(st, inst, q.symbol, now)
+            if age is None and getattr(getattr(st, "provider", None), "_token_age", None) is not None:
+                continue   # the feed clock exists but has never seen this contract
+            if age is not None and age > MAX_TICK_AGE:
+                continue
+            series.setdefault(q.symbol, {})[m] = px
 
     def _exits(self, inst: str, quotes: dict, now: float) -> None:
         _, sq, _ = session(inst)

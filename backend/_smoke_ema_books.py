@@ -122,6 +122,15 @@ check("square-off 15:15 at the bid", tr["status"] == "CLOSED" and tr["exit_reaso
       and tr["exit_price"] == 520.0, dict(tr))
 sig = E.db.query("SELECT action, reason FROM jr_book_signals WHERE book = ?", (sb.id,))
 check("journal records taken and skipped signals", {r["action"] for r in sig} >= {"TAKEN", "SKIPPED"}, sig)
+# --- a premium the feed stopped refreshing is never recorded as a minute close
+ages = {"T1": 5.0, "T2": 300.0}
+pv = NS(_options=[NS(symbol="N1CE", token="T1"), NS(symbol="N2CE", token="T2")], _token_age=lambda tok, now: ages.get(tok))
+q1, q2 = mk("CE", 50.0, T(700)), mk("CE", 60.0, T(700))
+q1.symbol, q2.symbol = "N1CE", "N2CE"
+E._record(NS(provider=pv), "NIFTY", {"N1CE": q1, "N2CE": q2}, T(700))
+check("fresh contract recorded, carried (300 s old) contract skipped",
+      E._m1["NIFTY"].get("N1CE", {}).get(700) == 50.0 and 700 not in E._m1["NIFTY"].get("N2CE", {}))
+
 check("E- trades stay out of the general Paper Books scope", "'E-'" in eb.PaperBooks.scope_sql
       and E.db.query_one("SELECT COUNT(*) AS n FROM jr_book_trades WHERE " + eb.PaperBooks.scope_sql)["n"] == 0)
 
