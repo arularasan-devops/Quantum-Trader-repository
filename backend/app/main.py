@@ -2174,6 +2174,45 @@ async def ema_books_signals(book: str | None = None, limit: int = 200) -> dict:
 
 
 
+@app.get("/api/nifty-lab")
+async def nifty_lab_summary() -> dict:
+    """PAPER NIFTY Option Buying Lab (N- books, ledger only, no orders; NIFTY only)."""
+    from app.engine import nifty_lab
+
+    return nifty_lab.books().summary()
+
+
+@app.get("/api/nifty-lab/trades")
+async def nifty_lab_trades(book: str | None = None, status: str | None = None,
+                           page: int = 1, page_size: int = 200,
+                           since: float | None = None, until: float | None = None) -> dict:
+    from app.engine import nifty_lab
+
+    return nifty_lab.books().trades(book, status, max(1, page),
+                                    max(1, min(page_size, 1000)), since, until)
+
+
+@app.get("/api/nifty-lab/daily")
+async def nifty_lab_daily(book: str | None = None, days: int = 60) -> dict:
+    from app.engine import nifty_lab
+
+    return {"rows": nifty_lab.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/nifty-lab/signals")
+async def nifty_lab_signals(book: str | None = None, limit: int = 200) -> dict:
+    from app.engine import nifty_lab
+
+    return {"rows": nifty_lab.books().signals(book, limit)}
+
+
+@app.get("/api/nifty-lab/execution")
+async def nifty_lab_execution(book: str | None = None, limit: int = 500) -> dict:
+    from app.engine import nifty_lab
+
+    return {"rows": nifty_lab.books().execution(book, limit)}
+
+
 @app.get("/api/lab-books")
 async def lab_books_summary() -> dict:
     """PAPER Option Buying Lab: every L- book (active or idle with its reason), policy v1."""
@@ -2214,10 +2253,10 @@ async def lab_books_analytics(by: str = "strategy") -> dict:
         raise HTTPException(400, str(e)) from e
 
 # "all" includes the Option Lab (L-*); "paper" is the original Paper Books only.
-BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-', 'R-', 'E-')",
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-', 'R-', 'E-', 'N-')",
                  "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'",
                  "lab": "substr(book, 1, 2) = 'L-'", "research": "substr(book, 1, 2) = 'R-'",
-                 "ema": "substr(book, 1, 2) = 'E-'"}
+                 "ema": "substr(book, 1, 2) = 'E-'", "nifty": "substr(book, 1, 2) = 'N-'"}
 
 
 @app.get("/api/books/export.csv")
@@ -2232,11 +2271,17 @@ async def books_export_csv(kind: str = "trades", family: str = "all", book: str 
     from app.engine import strategy_books
     from app.journal.store import session_date
 
-    if kind not in ("trades", "signals", "daily") or family not in BOOK_FAMILIES:
-        raise HTTPException(400, "kind must be trades|signals|daily, family all|paper|strategy|syed|lab|research|ema")
+    if kind not in ("trades", "signals", "daily", "execution") or family not in BOOK_FAMILIES:
+        raise HTTPException(400, "kind must be trades|signals|daily|execution, family all|paper|strategy|syed|lab|research|ema|nifty")
     table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
                          "signals": ("jr_book_signals", "ts", "ts, book"),
-                         "daily": ("jr_book_daily", "day", "day, book")}[kind]
+                         "daily": ("jr_book_daily", "day", "day, book"),
+                         "execution": ("nl_exec", "day", "day, book")}[kind]
+    if kind == "execution":
+        if family != "nifty":
+            raise HTTPException(400, "execution CSV exists for family=nifty only")
+        from app.engine import nifty_lab
+        nifty_lab.books()  # creates nl_exec on first use
     where, args = [BOOK_FAMILIES[family]], []
     if book:
         where.append("book = ?")
@@ -2244,7 +2289,7 @@ async def books_export_csv(kind: str = "trades", family: str = "all", book: str 
     for v, op in ((since, ">="), (until, "<")):
         if v is not None:
             where.append(f"{col} {op} ?")
-            args.append(session_date(float(v)) if kind == "daily" else float(v))
+            args.append(session_date(float(v)) if kind in ("daily", "execution") else float(v))
     rows = strategy_books.books().db.query(
         f"SELECT * FROM {table} WHERE {' AND '.join(where)} ORDER BY {order}", tuple(args))
     buf = io.StringIO()

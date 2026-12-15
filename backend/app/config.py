@@ -913,6 +913,12 @@ class Settings(BaseSettings):
     # NIFTY/SENSEX/CRUDEOIL, 1 lot; ledger only, no orders. Off unless QT_EMA_BOOKS_ENABLED=true.
     ema_books_enabled: bool = False
     ema_books_capital: float = 250000.0
+    # PAPER NIFTY Option Buying Lab (engine/nifty_lab.py): NIFTY-only research strategies, own N-*
+    # book per strategy (₹2.5L each), 1 lot, max one trade per day; fills at the fresh ask/bid
+    # +/- nifty_lab_slippage. Ledger only, no orders. Off unless QT_NIFTY_LAB_ENABLED=true.
+    nifty_lab_enabled: bool = False
+    nifty_lab_capital: float = 250000.0
+    nifty_lab_slippage: float = 0.05
     # PAPER Option Buying Lab (engine/lab_books.py): one ₹2.5L L- book per catalogue
     # strategy and instrument, forward paper on the live feed under the frozen Lab
     # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
