@@ -4,11 +4,17 @@ import { useEffect, useState } from "react";
 import { API_BASE } from "@/lib/api";
 import BooksCsvDownloads from "./BooksCsvDownloads";
 
-type OpenPos = { instrument: string; option: string; lots: number; entry: number; mark: number | null; stop: number; unrealized: number };
+type OpenPos = { instrument: string; option: string; lots: number; entry: number; mark: number | null; stop: number; unrealized: number;
+  entry_spot?: number | null; stop_spot?: number | null; target_spot?: number | null; exit_trigger?: string | null };
 type BookRow = {
   book: string; strategy: string; capital: number; balance: number; available: number; used_margin: number;
   realized_pnl: number; unrealized_pnl: number; trades: number; win_rate: number | null; profit_factor: number | null;
   max_drawdown: number; today_equity: number; locked: boolean; open: OpenPos[];
+  // NIFTY Option Lab extras (absent on the other boards)
+  rules?: string | null; sl_count?: number; target_count?: number; time_exit_count?: number;
+  avg_win?: number | null; avg_loss?: number | null; costs?: number;
+  avg_entry_spread_pct?: number | null; avg_exit_spread_pct?: number | null;
+  spread_cost?: number; slippage_cost?: number; avg_entry_quote_age?: number | null; avg_exit_quote_age?: number | null;
 };
 type Summary = { enabled: boolean; risk_pct: number; total_capital: number; books: BookRow[]; last_skip: Record<string, string>; instruments?: string[] };
 type Trade = Record<string, string | number | null>;
@@ -73,7 +79,7 @@ export default function StrategyBooksBoard({ api = "/api/strategy-books", title 
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-xs text-white/50">Download</span>
-          <BooksCsvDownloads family={api.includes("syed") ? "syed" : api.includes("research") ? "research" : api.includes("ema") ? "ema" : "strategy"} books={(sum?.books || []).map((x) => x.book)} />
+          <BooksCsvDownloads family={api.includes("syed") ? "syed" : api.includes("research") ? "research" : api.includes("ema") ? "ema" : api.includes("nifty") ? "nifty" : "strategy"} books={(sum?.books || []).map((x) => x.book)} />
         </div>
         {err && <div className="mt-2 text-xs text-rose-400">{err}</div>}
         <div className="mt-3 flex flex-wrap gap-1">
@@ -101,9 +107,24 @@ export default function StrategyBooksBoard({ api = "/api/strategy-books", title 
             {stat("Profit factor", b.profit_factor == null ? "—" : String(b.profit_factor))}
             {stat("Max drawdown", inr(b.max_drawdown), "text-rose-300")}
           </div>
+          {b.sl_count !== undefined && (
+            <>
+              <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-6">
+                {stat("Stop-loss exits", String(b.sl_count), "text-rose-300")}
+                {stat("Target exits", String(b.target_count ?? 0), "text-emerald-400")}
+                {stat("Time exits", String(b.time_exit_count ?? 0))}
+                {stat("Avg win / loss", `${inr(b.avg_win)} / ${inr(b.avg_loss)}`)}
+                {stat("Charges", inr(b.costs))}
+                {stat("Spread / slippage cost", `${inr(b.spread_cost)} / ${inr(b.slippage_cost)}`)}
+                {stat("Avg spread entry / exit", `${b.avg_entry_spread_pct ?? "—"}% / ${b.avg_exit_spread_pct ?? "—"}%`)}
+                {stat("Avg quote age entry / exit", `${b.avg_entry_quote_age ?? "—"}s / ${b.avg_exit_quote_age ?? "—"}s`)}
+              </div>
+              {b.rules && <div className="mt-2 text-[11px] text-white/50">Rules: {b.rules}</div>}
+            </>
+          )}
           <div className="mt-3 text-xs font-semibold text-white/70">Open positions</div>
           {b.open.length === 0 ? <div className="text-xs text-white/40">none</div> : b.open.map((p) => (
-            <div key={p.option} className="text-xs tabular-nums">{p.instrument} {p.option} ×{p.lots} · entry {p.entry} · mark {p.mark ?? "—"} · stop {p.stop} · <span className={pnl(p.unrealized)}>{inr(p.unrealized)}</span></div>
+            <div key={p.option} className="text-xs tabular-nums">{p.instrument} {p.option} ×{p.lots} · entry {p.entry} · mark {p.mark ?? "—"} · {p.stop_spot != null ? <>NIFTY entry {p.entry_spot} · stop {p.stop_spot} · target {p.target_spot}{p.exit_trigger ? ` · exiting: ${p.exit_trigger}` : ""}</> : <>stop {p.stop}</>} · <span className={pnl(p.unrealized)}>{inr(p.unrealized)}</span></div>
           ))}
         </div>
       )}

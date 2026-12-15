@@ -557,6 +557,7 @@ export default function Page() {
           <StrategyBooksBoard api="/api/syed-books" title="Syed Lab" flag="QT_SYED_BOOKS_ENABLED" />
           <StrategyBooksBoard api="/api/research-books" title="Research candidates (paper)" flag="QT_RESEARCH_BOOKS_ENABLED" />
           <StrategyBooksBoard api="/api/ema-books" title="EMA 8/20 + 9/21 books (paper)" flag="QT_EMA_BOOKS_ENABLED" />
+          <StrategyBooksBoard api="/api/nifty-lab" title="NIFTY Option Buying Lab (paper)" flag="QT_NIFTY_LAB_ENABLED" />
           <LabBooksBoard />
         </div>
       ) : view === "reports" ? (
