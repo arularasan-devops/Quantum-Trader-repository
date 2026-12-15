@@ -29,6 +29,7 @@ from pydantic import BaseModel
 from app.analysis import signal_visibility
 from app.config import settings
 from app.engine import weights as weights_store
+from app.engine import nifty_lab
 from app.engine.account_risk import account as account_risk
 from app.execution import futures_paper
 from app.execution import live_control
@@ -538,6 +539,9 @@ class Hub:
                 # stop and locked floor are only checked on a tick, so leaving it
                 # on the slow round-robin lets price run through both.
                 if futures_paper.store.get(st.instrument) is not None:
+                    watched.add(st.instrument)
+                # NIFTY Lab (paper) stop/target are checked on ticks too.
+                if nifty_lab.holds(st.instrument):
                     watched.add(st.instrument)
             priority = [st for st in active if st.instrument in watched]
             background = [st for st in active if st.instrument not in watched]

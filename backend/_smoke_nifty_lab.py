@@ -13,7 +13,7 @@ from app.analysis.option_costs import charges  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.engine import ema_books as eb  # noqa: E402
 from app.engine import nifty_lab as nl  # noqa: E402
-from app.engine.paper_books import PaperBooks, Pos  # noqa: E402
+from app.engine.paper_books import PaperBooks  # noqa: E402
 from app.market.instruments import get_spec  # noqa: E402
 from app.models import Candle  # noqa: E402
 from app.research.db import Database  # noqa: E402
@@ -222,6 +222,11 @@ src = open(nl.__file__).read()
 check("Lab source has no order / LIVE path", not any(x in src for x in ("place_order", "assert_order_allowed", "live_control",
                                                                         "REAL_MONEY", "auto_trade_live")))
 check("no broker call anywhere in the run", orders == [])
+nl._books = L7 = lab()
+before = nl.holds("NIFTY")
+L7.on_tick(make_st(spot0, T_SIG), None, chain(spot0, T_SIG), T_SIG)
+check("hub keeps NIFTY on every cycle only while a Lab position is open",
+      before is False and nl.holds("NIFTY") and nl.holds("SENSEX") is False)
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
 raise SystemExit(1 if fails else 0)

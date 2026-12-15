@@ -440,6 +440,12 @@ def books() -> NiftyLab:
         return _books
 
 
+def holds(inst: str) -> bool:
+    """Whether a Lab book holds a paper position on ``inst`` (the hub then ticks it every cycle)."""
+    return _books is not None and any(p.instrument == str(inst).upper()
+                                      for b in _books.books for p in b.positions.values())
+
+
 def on_tick(st, decision, chain, now: float) -> None:
     if not settings.nifty_lab_enabled or str(getattr(st, "instrument", "")).upper() != INSTRUMENT:
         return
@@ -449,4 +455,4 @@ def on_tick(st, decision, chain, now: float) -> None:
         _log.exception("nifty lab tick failed")
 
 
-__all__ = ["STRATEGIES", "books", "on_tick", "bars5", "first_signal", "prev_day_dir", "is_signal"]
+__all__ = ["STRATEGIES", "books", "holds", "on_tick", "bars5", "first_signal", "prev_day_dir", "is_signal"]
