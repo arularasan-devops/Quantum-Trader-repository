@@ -525,9 +525,29 @@ check("all 12 books opened exactly one 1-lot position each", all(len(b.positions
 check("12 separate ledgers", Lall.db.query_one("SELECT COUNT(DISTINCT book) AS n FROM jr_book_trades")["n"] == 12)
 C.detect = orig_detect
 
+# restart with all 12 open + rows of every other family in the same database
+src = Lall.db.query_one("SELECT * FROM jr_book_trades WHERE book = 'M-NIFTY-TP_CE'")
+for fam in ("S-X", "Y-X", "L-X", "R-X", "E-X", "N-X", "PAPER-RISK"):
+    row = dict(src, book=fam, trade_id=f"foreign-{fam}")
+    Lall.db.execute(f"INSERT INTO jr_book_trades ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+foreign = lambda db: db.query("SELECT * FROM jr_book_trades WHERE substr(book, 1, 2) <> 'M-' ORDER BY trade_id")  # noqa: E731
+before = foreign(Lall.db)
+pos_before = {b.id: [(p.trade_id, p.option, p.entry, p.lots) for p in b.positions.values()] for b in Lall.books}
+bal_before = {b.id: Lall.available(b) for b in Lall.books}
+LR = rl.RegimeLab(Lall.db)
+check("restart: all 12 books restore exactly their own position", pos_before ==
+      {b.id: [(p.trade_id, p.option, p.entry, p.lots) for p in b.positions.values()] for b in LR.books}, pos_before)
+check("restart: each book's available capital unchanged", bal_before == {b.id: LR.available(b) for b in LR.books})
+check("restart: trade state restored for all 12", all(p.trade_id in LR._trades for b in LR.books for p in b.positions.values()))
+for inst in ("NIFTY", "SENSEX"):
+    LR.on_tick(make_st(inst, spot, t + 20), None, chain(inst, spot, t + 20), t + 20)
+check("restart + ticks: still 12 trades, no duplicate entries", LR.trades()["total"] == 12)
+check("restart + ticks: other families' rows byte-identical", foreign(LR.db) == before and len(before) == 7)
+check("restart: Lab trade list carries no foreign rows", all(r["book"].startswith("M-") for r in LR.trades()["rows"]))
+
 # isolation from other families
 pb = PaperBooks(Lall.db, specs=["250000:RISK"])
-check("Paper Books never see M- rows", pb.trades()["total"] == 0 and "'M-'" in PaperBooks.scope_sql)
+check("Paper Books never see M- rows", all(not r["book"].startswith("M-") for r in pb.trades()["rows"]) and "'M-'" in PaperBooks.scope_sql)
 check("Strategy books never see M- rows", StrategyBooks.scope_sql == "substr(book, 1, 2) = 'S-'"
       and all(not r["book"].startswith("M-") for r in StrategyBooks(Lall.db).trades()["rows"]))
 check("NIFTY Lab never sees M- rows", all(not r["book"].startswith("M-") for r in NiftyLab(Lall.db).trades()["rows"]))
