@@ -408,6 +408,55 @@ s = next(x for x in L2.summary()["books"] if x["book"] == B.id)
 check("dashboard summary = ledger (trades, net, SL count, %)", s["trades"] == 1 and s["net_pnl"] == row["net_pnl"]
       and s["sl_count"] == 1 and s["sl_pct"] == 100.0 and s["strategy_id"] == "TP_CE" and s["instrument"] == "NIFTY")
 
+# held strike outside the ATM chain window: exit priced from the provider's own quote cache
+C.detect = fake_detect()
+Lh = lab()
+Lh.on_tick(make_st("NIFTY", spot, t), None, chain("NIFTY", spot, t), t)
+ph = Lh._by_id["M-NIFTY-TP_CE"].positions["NIFTY"]
+sth = make_st("NIFTY", spot, ep(D, 920, 5))
+sth.provider._options = [NS(symbol=ph.option, token="T1")]
+sth.provider._quotes = {"T1": dict(bid=111.0, ask=111.5, bid_size=900, ask_size=900, book_ts=ep(D, 920, 5))}
+Lh.on_tick(sth, None, [], ep(D, 920, 5))
+rh = Lh.db.query_one("SELECT * FROM jr_book_trades WHERE book = 'M-NIFTY-TP_CE'")
+check("held strike missing from the chain: exits at the cached fresh bid", rh["status"] == "CLOSED"
+      and rh["exit_price"] == round(111.0 - 0.05, 2), dict(rh))
+
+# restored position with no trade state -> recovery exit at the next fresh bid
+Lr = lab()
+Lr.on_tick(make_st("NIFTY", spot, t), None, chain("NIFTY", spot, t), t)
+pr = Lr._by_id["M-NIFTY-TP_CE"].positions["NIFTY"]
+Lr.db.execute("DELETE FROM ml_exec WHERE trade_id = ?", (pr.trade_id,))
+Lr2 = rl.RegimeLab(Lr.db)
+tt = t + 30
+Lr2.on_tick(make_st("NIFTY", spot, tt), None, chain("NIFTY", spot, tt), tt)
+rr = Lr2.db.query_one("SELECT * FROM jr_book_trades WHERE book = 'M-NIFTY-TP_CE'")
+check("restart without trade state: position is not stranded (RECOVERY EXIT)", rr["status"] == "CLOSED"
+      and rr["exit_reason"].startswith("RECOVERY EXIT"), dict(rr))
+
+# thin top bid: wait up to 30 s for a bid that carries the lot, then fill and flag it
+Lt = lab()
+Lt.on_tick(make_st("NIFTY", spot, t), None, chain("NIFTY", spot, t), t)
+te_ = ep(D, 920, 1)
+thin = lambda tt: [NS(**dict(vars(x), bid_size=10)) for x in chain("NIFTY", spot, tt)]  # noqa: E731
+Lt.on_tick(make_st("NIFTY", spot, te_), None, thin(te_), te_)
+check("thin bid (< 1 lot): no exit fill yet", "NIFTY" in Lt._by_id["M-NIFTY-TP_CE"].positions)
+Lt.on_tick(make_st("NIFTY", spot, te_ + 31), None, thin(te_ + 31), te_ + 31)
+rt = Lt.db.query_one("SELECT * FROM jr_book_trades WHERE book = 'M-NIFTY-TP_CE'")
+check("thin bid after 30 s: filled at the bid and flagged in the exit reason", rt["status"] == "CLOSED"
+      and "thin bid 10" in rt["exit_reason"], dict(rt))
+
+# a REST candle that lands late inside the same minute is still seen in time
+late_cs = [c for c in CS if c.time < DB_[J]["t_end"] - 60]
+C.detect = fake_detect()
+Ll = lab()
+stl = make_st("NIFTY", spot, t)
+stl.provider.futures_candles_live = lambda n: late_cs[-n:]
+Ll.on_tick(stl, None, chain("NIFTY", spot, t), t)
+stl.provider.futures_candles_live = lambda n: [c for c in CS if c.time + 60 <= t][-n:]
+Ll.on_tick(stl, None, chain("NIFTY", spot, t + 12), t + 12)
+check("late REST candle in the same minute: signal still taken within 10 s",
+      "NIFTY" in Ll._by_id["M-NIFTY-TP_CE"].positions)
+
 # rejections
 cases = [
     ("UNCERTAIN regime signal is rejected", fake_detect(regime=C.UNC), {}, "regime UNCERTAIN"),

@@ -23,6 +23,7 @@ import json
 import logging
 import threading
 import time
+from types import SimpleNamespace
 
 from app.analysis import regime_lab_core as C
 from app.config import settings
@@ -37,6 +38,8 @@ PREFIX = "M-"
 INSTRUMENTS = C.INSTRUMENTS
 CANDLES = 3000          # 1-minute futures candles (~8 sessions) for EMA50/ADX warm-up and RVOL
 RETRY_SEC = 90          # a signal whose fresh executable quote does not arrive in 90 s is skipped
+BAR_POLL_SEC = 10       # candle re-read cadence; a late REST candle is seen within 10 s
+THIN_BID_WAIT = 30      # s to wait for a top bid that carries a full lot before filling the lot anyway (flagged)
 LATE_R = 0.5            # refuse when the underlying already moved > 0.5R from the signal close
 
 _DDL = [
@@ -191,7 +194,9 @@ class RegimeLab(StrategyBooks):
         return float(v or 0.0)
 
     def _update_bars(self, st, inst: str, now: float) -> dict | None:
-        key = int(now) // 60
+        # Re-read candles every BAR_POLL_SEC (a REST candle can land well after its minute closed);
+        # indicators/regimes/signals are recomputed only when the completed minutes changed.
+        key = int(now) // BAR_POLL_SEC
         cur = self._bars.get(inst)
         if cur and cur["key"] == key:
             return cur
@@ -201,6 +206,10 @@ class RegimeLab(StrategyBooks):
             cs = []
         m1 = [(float(c.time), float(c.open), float(c.high), float(c.low), float(c.close), float(c.volume or 0))
               for c in cs if float(c.time) + 60 <= now]
+        sig_m1 = (len(m1), m1[-1] if m1 else None, session_date(now))
+        if cur and cur.get("sig_m1") == sig_m1:
+            cur["key"] = key
+            return cur
         if not m1:
             self._bars[inst] = dict(key=key, bars=[], day_bars=[], regimes=[], sigs=[], m1=[], note="no futures candles")
             return self._bars[inst]
@@ -210,7 +219,8 @@ class RegimeLab(StrategyBooks):
         P = C.PARAMS[inst]
         regimes = C.regimes_for_day(day_bars, P) if day_bars else []
         sigs = C.detect(day_bars, regimes, P) if day_bars else []
-        self._bars[inst] = dict(key=key, bars=bars, day_bars=day_bars, regimes=regimes, sigs=sigs, m1=m1, note="")
+        self._bars[inst] = dict(key=key, bars=bars, day_bars=day_bars, regimes=regimes, sigs=sigs, m1=m1, note="",
+                                sig_m1=sig_m1)
         return self._bars[inst]
 
     def _book_l1(self, q) -> dict:
@@ -399,10 +409,14 @@ class RegimeLab(StrategyBooks):
             for p in [x for x in b.positions.values() if x.instrument == inst]:
                 ex = self._exec.get(p.trade_id) or {}
                 tr = self._trades.get(p.trade_id)
-                q = quotes.get(p.option)
+                q = quotes.get(p.option) or self._held_quote(st, p.option)
                 bid = (_num(getattr(q, "bid", None)) or 0.0) if q is not None else 0.0
                 fresh = bid > 0 and self._fresh(q, now)
                 trig = ex.get("exit_trigger")
+                if not trig and tr is None:   # restored without its trade state: exit at the next fresh bid
+                    trig = "RECOVERY EXIT (no trade state)"
+                    self._save_exec(p.trade_id, book=b.id, instrument=inst, option_symbol=p.option,
+                                    exit_trigger=trig, exit_trigger_spot=spot or None, exit_trigger_ts=now)
                 if fresh:
                     p.mark = bid
                     p.peak = max(p.peak, bid)
@@ -436,6 +450,11 @@ class RegimeLab(StrategyBooks):
                     continue
                 if not fresh:
                     continue   # a stale or missing bid is never an exit price; retried next tick
+                bsz = getattr(q, "bid_size", None)
+                if bsz is not None and int(bsz) < p.qty:
+                    if now - float(self._exec.get(p.trade_id, {}).get("exit_trigger_ts") or now) < THIN_BID_WAIT:
+                        continue   # top bid smaller than 1 lot: wait for a bid that carries the lot
+                    trig = f"{trig} (thin bid {int(bsz)} < {p.qty})"
                 ask = _num(getattr(q, "ask", None)) or 0.0
                 fill = round(max(0.05, bid - self._slip()), 2)
                 mid = (bid + ask) / 2 if ask >= bid > 0 else bid
@@ -453,6 +472,17 @@ class RegimeLab(StrategyBooks):
                                 slippage_cost=round((float(ex.get("slippage") or 0) + (bid - fill)) * p.qty, 2),
                                 trade_state=json.dumps(tr.state()) if tr else ex.get("trade_state"))
                 self._trades.pop(p.trade_id, None)
+
+    @staticmethod
+    def _held_quote(st, symbol: str):
+        """Quote for a held strike that has left the ATM chain window, from the provider's own cache."""
+        pv = getattr(st, "provider", None)
+        inst = next((o for o in getattr(pv, "_options", None) or [] if getattr(o, "symbol", None) == symbol), None)
+        q = (getattr(pv, "_quotes", None) or {}).get(getattr(inst, "token", None)) if inst is not None else None
+        if not q:
+            return None
+        return SimpleNamespace(symbol=symbol, bid=q.get("bid"), ask=q.get("ask"), bid_size=q.get("bid_size"),
+                               ask_size=q.get("ask_size"), book_ts=q.get("book_ts"))
 
     def _track(self, p: Pos, tr: C.Trade, spot: float, bid: float | None) -> None:
         ex = self._exec.get(p.trade_id) or {}
