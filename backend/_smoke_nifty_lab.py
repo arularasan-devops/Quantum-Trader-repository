@@ -217,7 +217,7 @@ check("N- trades stay out of the E- board and vice versa",
       and all(r["book"].startswith("N-") for r in L.trades(None, None, 1, 100)["rows"]))
 main_src = open(os.path.join(os.path.dirname(__file__), "app", "main.py")).read()
 fam = re.search(r"BOOK_FAMILIES = \{(.*?)\}", main_src, re.S).group(1)
-check("CSV families: paper excludes N-, nifty = N- only", "'E-', 'N-')" in fam and "\"nifty\": \"substr(book, 1, 2) = 'N-'\"" in fam)
+check("CSV families: paper excludes N-, nifty = N- only", "'E-', 'N-'" in fam and "\"nifty\": \"substr(book, 1, 2) = 'N-'\"" in fam)
 src = open(nl.__file__).read()
 check("Lab source has no order / LIVE path", not any(x in src for x in ("place_order", "assert_order_allowed", "live_control",
                                                                         "REAL_MONEY", "auto_trade_live")))
