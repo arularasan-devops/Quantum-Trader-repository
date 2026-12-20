@@ -63,7 +63,8 @@ class Est:
         k = round(S0 / STEP[self.inst]) * STEP[self.inst]
         self.f = lambda S, tt: bs(S, k, M.T(self.inst, tt, ex), M.sigma(self.inst, tt, ex), call)
         self.expiry_day = ex == d0
-        return round(self.f(S0, t) * (1 + HALF[self.inst]) + SLIP, 2)
+        self.audit = dict(strike=k)
+        return round(self.f(S0, t) * (1 + HALF[self.inst]) + SLIP, 2), t
     def bid(self, S, t): return max(0.05, round(self.f(S, t) * (1 - HALF[self.inst]) - SLIP, 2))
 
 class Real:
@@ -75,22 +76,35 @@ class Real:
         if i < len(self.ts) and self.ts[i] - t <= within: return self.ts[i]
         return None
     def open(self, sig, t, S0):
+        """(ask + slip, quote time) of the ATM contract at the first recorded quote within 180 s, else a skip reason."""
         typ = 'CE' if sig['dirn'] > 0 else 'PE'
         tq = self._at(t)
-        if tq is None: return None
+        if tq is None:
+            i = bisect.bisect_left(self.ts, t)
+            gap = (self.ts[i] - t) if i < len(self.ts) else None
+            return 'no recorded quote within 180 s' + (f' (next {int(gap)} s later)' if gap is not None else ' (none later)')
         snap = self.Q[tq]; spot = snap['_spot'] or S0
-        ks = sorted({k for (k, ty) in snap if ty == typ and k != '_'} - {'_spot'}) if False else sorted({k for k in snap if k != '_spot' and k[1] == typ})
-        if not ks: return None
+        ks = sorted({k for k in snap if k != '_spot' and k[1] == typ})
+        if not ks: return f'no recorded {typ} strikes in the snapshot'
         self.key = min(ks, key=lambda k: abs(k[0] - spot))
         b, a = snap[self.key]
-        if not (a and b and a >= b > 0): return None
+        if not (a and b and a >= b > 0): return f'invalid recorded book bid {b} ask {a}'
         self.expiry_day = M.expiry(self.inst, dday(t), False) == dday(t)
-        return round(a + SLIP, 2)
+        self.audit = dict(strike=self.key[0], entry_bid=b, entry_ask=a, entry_spread_pct=round((a - b) / a * 100, 2),
+                          entry_quote_lag=tq - t)
+        return round(a + SLIP, 2), tq
     def bid(self, S, t):
         tq = self._at(t, 120)
-        if tq is None: return None
+        if tq is None:
+            self.miss = 'no recorded snapshot'; return None
         v = self.Q[tq].get(self.key)
-        return round(v[0] - SLIP, 2) if v and v[0] and v[0] > 0 else None
+        if not v:
+            self.miss = 'held strike not in the recorded strike window'; return None
+        if not (v[0] and v[0] > 0):
+            self.miss = 'recorded bid empty'; return None
+        self.audit.update(exit_bid=v[0], exit_ask=v[1], exit_spread_pct=round((v[1] - v[0]) / v[1] * 100, 2) if v[1] else None,
+                          exit_quote_lag=tq - t)
+        return round(v[0] - SLIP, 2)
 
 def load_real():
     Q = {'NIFTY': {}, 'SENSEX': {}}
@@ -112,8 +126,17 @@ def simulate(inst, sig, day_bars, regimes, m1, stop_m, mode, pricer):
     stop0 = sig['stops'][stop_m]
     R = (sig['entry_ref'] - stop0) * sig['dirn']
     if (S0 - stop0) * sig['dirn'] <= 0 or abs(S0 - sig['entry_ref']) > 0.5 * R: return dict(skip='late/through stop')
-    E = pricer.open(sig, m1[i0][0], S0)
-    if E is None: return dict(skip='no real quote at entry')
+    got = pricer.open(sig, m1[i0][0], S0)
+    if isinstance(got, str): return dict(skip=got)
+    E, tE = got
+    # the position exists only from the minute its entry quote was recorded
+    i0 = next((i for i, c in enumerate(m1) if c[0] + 60 > tE), None)
+    if i0 is None: return dict(skip='entry quote after the last candle')
+    if tE > m1[i0][0]:
+        S0 = m1[i0][4] if i0 + 1 >= len(m1) else m1[i0 + 1][1]
+        i0 = min(i0 + 1, len(m1) - 1)
+        if (S0 - stop0) * sig['dirn'] <= 0 or abs(S0 - sig['entry_ref']) > 0.5 * R:
+            return dict(skip='late/through stop by the time the entry quote was recorded')
     tr = C.Trade(sig, stop_m, mode, S0, E)
     bar_end = {b['t_end']: (b, r[0]) for b, r in zip(day_bars, regimes)}
     X = why = tx = None; mfe = mae = 0.0
@@ -139,13 +162,14 @@ def simulate(inst, sig, day_bars, regimes, m1, stop_m, mode, pricer):
             w = tr.on_bar(b, reg)
             if w:
                 X = pricer.bid(cl, t + 60); why = w; tx = t + 60; break
-    if X is None:
-        last = m1[-1]; X = pricer.bid(last[4], last[0]); why = why or 'END'; tx = last[0]
-    if X is None: return dict(skip='no real quote at exit')
+    if why is None:
+        last = m1[-1]; X = pricer.bid(last[4], last[0]); why = 'END'; tx = last[0]
+    if X is None:   # the book stayed busy until the trigger
+        return dict(skip=f'no recorded bid within 120 s of the {why} exit ({getattr(pricer, "miss", "?")})', exit_ts=tx)
     q = LOT[inst]; ch = charges(E, X, q, inst).total
     return dict(entry=E, exit=X, gross=round((X - E) * q, 2), costs=round(ch, 2), net=round((X - E) * q - ch, 2),
                 reason=why, exit_ts=tx, mfe=round(mfe, 1), mae=round(mae, 1), R=round(R, 1), expiry=pricer.expiry_day,
-                trails=len(tr.trail))
+                trails=len(tr.trail), entry_ts=tE, **pricer.audit)
 
 def run_book(inst, strat, days, mins, pricer_f, stop_m, mode, use, order, P):
     out = []
@@ -163,7 +187,7 @@ def run_book(inst, strat, days, mins, pricer_f, stop_m, mode, use, order, P):
                        rvol=db[s['j']].get('rvol'), adx=round(db[s['j']]['adx'] or 0, 1))
             row.update(r)
             out.append(row)
-            if 'net' in r: busy_until = r['exit_ts']
+            if 'exit_ts' in r: busy_until = r['exit_ts']
     return out
 
 def stats(rows):
