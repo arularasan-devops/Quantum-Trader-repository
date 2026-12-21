@@ -105,6 +105,15 @@ class Real:
         self.audit.update(exit_bid=v[0], exit_ask=v[1], exit_spread_pct=round((v[1] - v[0]) / v[1] * 100, 2) if v[1] else None,
                           exit_quote_lag=tq - t)
         return round(v[0] - SLIP, 2)
+    def next_bid(self, t, t_end):
+        """(bid - slip, time) at the first later snapshot with a bid for the held strike, as the paper book waits for one."""
+        for tq in self.ts[bisect.bisect_left(self.ts, t):bisect.bisect_left(self.ts, t_end)]:
+            v = self.Q[tq].get(self.key)
+            if v and v[0] and v[0] > 0:
+                self.audit.update(exit_bid=v[0], exit_ask=v[1], exit_spread_pct=round((v[1] - v[0]) / v[1] * 100, 2) if v[1] else None,
+                                  exit_quote_lag=tq - t)
+                return round(v[0] - SLIP, 2), tq
+        return None
 
 def load_real():
     Q = {'NIFTY': {}, 'SENSEX': {}}
@@ -164,12 +173,17 @@ def simulate(inst, sig, day_bars, regimes, m1, stop_m, mode, pricer):
                 X = pricer.bid(cl, t + 60); why = w; tx = t + 60; break
     if why is None:
         last = m1[-1]; X = pricer.bid(last[4], last[0]); why = 'END'; tx = last[0]
+    delayed = False
+    if X is None and hasattr(pricer, 'next_bid'):
+        got = pricer.next_bid(tx, m1[-1][0] + 60)
+        if got:
+            X, tx = got; delayed = True
     if X is None:   # never filled: the book cannot take another trade that session
-        return dict(skip=f'no recorded bid within 120 s of the {why} exit ({getattr(pricer, "miss", "?")})', exit_ts=m1[-1][0])
+        return dict(skip=f'no recorded bid for the rest of the session after the {why} exit ({getattr(pricer, "miss", "?")})', exit_ts=m1[-1][0])
     q = LOT[inst]; ch = charges(E, X, q, inst).total
     return dict(entry=E, exit=X, gross=round((X - E) * q, 2), costs=round(ch, 2), net=round((X - E) * q - ch, 2),
                 reason=why, exit_ts=tx, mfe=round(mfe, 1), mae=round(mae, 1), R=round(R, 1), expiry=pricer.expiry_day,
-                trails=len(tr.trail), entry_ts=tE, **pricer.audit)
+                trails=len(tr.trail), entry_ts=tE, delayed_exit_bid=delayed, **pricer.audit)
 
 def run_book(inst, strat, days, mins, pricer_f, stop_m, mode, use, order, P):
     out = []
