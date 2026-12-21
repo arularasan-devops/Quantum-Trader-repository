@@ -5,7 +5,7 @@ import { API_BASE } from "@/lib/api";
 // From/To dates (local days, To inclusive) + book filter + one CSV link per
 // paper record: trades (buys/exits), signal journal, daily report.
 export default function BooksCsvDownloads({ family, books, fixedFamily = true }: {
-  family: "all" | "paper" | "strategy" | "syed" | "lab" | "research" | "ema" | "nifty"; books?: string[]; fixedFamily?: boolean;
+  family: "all" | "paper" | "strategy" | "syed" | "lab" | "research" | "ema" | "nifty" | "regime"; books?: string[]; fixedFamily?: boolean;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -34,6 +34,7 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
           <option value="research">Research candidates</option>
           <option value="ema">EMA books</option>
           <option value="nifty">NIFTY Option Lab</option>
+          <option value="regime">NIFTY/SENSEX Regime Lab</option>
         </select>
       )}
       {books && books.length > 0 && (
@@ -48,7 +49,7 @@ export default function BooksCsvDownloads({ family, books, fixedFamily = true }:
       <a href={url("trades")} target="_blank" rel="noreferrer" className={link}>Trades CSV</a>
       <a href={url("signals")} target="_blank" rel="noreferrer" className={link}>Signals CSV</a>
       <a href={url("daily")} target="_blank" rel="noreferrer" className={link}>Daily CSV</a>
-      {fam === "nifty" && <a href={url("execution")} target="_blank" rel="noreferrer" className={link}>Execution CSV</a>}
+      {(fam === "nifty" || fam === "regime") && <a href={url("execution")} target="_blank" rel="noreferrer" className={link}>Execution CSV</a>}
     </span>
   );
 }
