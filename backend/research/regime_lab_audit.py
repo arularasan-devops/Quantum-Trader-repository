@@ -65,12 +65,19 @@ def real_audit(rep):
         for strat in C.STRATEGIES:
             sm, em = rep[inst]['books'][strat]['variant']
             real = R.run_book(inst, strat, days, mins, lambda: R.Real(inst, Q), sm, em, order, order, P)
-            # same signals, every one priced by the estimated model (selection-bias control)
-            est = {(r['day'], r['sig_end']): r for r in R.run_book(inst, strat, days, mins, lambda: R.Est(inst), sm, em, order, order, P)}
+            # the SAME signals the real book saw, each also priced by the estimated model (selection-bias control)
+            sigs = {}
+            for d in order:
+                rg = C.regimes_for_day(days[d], P)
+                for s in C.detect(days[d], rg, P):
+                    if s['strategy'] == strat: sigs[(d, s['end'])] = (s, rg)
+            def est_of(r):
+                s, rg = sigs[(r['day'], r['sig_end'])]
+                return R.simulate(inst, s, days[r['day']], rg, mins[r['day']], sm, em, R.Est(inst)) or {}
             for r in real:
                 tag = 'priced' if 'net' in r else 'unpriced'
                 if tag == 'unpriced': reasons[r['skip'].split(' (next')[0]] += 1
-                e = est.get((r['day'], r['sig_end']))
+                e = est_of(r)
                 grp[tag].append(dict(strategy=strat, side=r['side'], regime=r['regime'], tod=bucket(r['sig_end']),
                                      est_net=e.get('net') if e else None, est_sl=(e or {}).get('reason') == 'STOP LOSS',
                                      day=r['day'], quote_day=r['day'] in qdays, skip=r.get('skip')))
@@ -88,10 +95,10 @@ def real_audit(rep):
                                        check_exit=abs(r['exit'] - (r['exit_bid'] - R.SLIP)) < 1e-6,
                                        check_net=abs(r['net'] - ((r['exit'] - r['entry']) * q - r['costs'])) < 0.02))
         def summ(rows):
-            n = [x['est_net'] for x in rows if x['est_net'] is not None]
+            pr = [x for x in rows if x['est_net'] is not None]; n = [x['est_net'] for x in pr]
             return dict(signals=len(rows), est_priced=len(n), est_net_avg=round(S.mean(n)) if n else None,
                         est_win_pct=round(sum(1 for v in n if v > 0) / len(n) * 100, 1) if n else None,
-                        est_sl_pct=round(sum(1 for x in rows if x['est_sl']) / len(rows) * 100, 1) if rows else None,
+                        est_sl_pct=round(sum(1 for x in pr if x['est_sl']) / len(pr) * 100, 1) if pr else None,
                         by_strategy=dict(collections.Counter(x['strategy'] for x in rows)),
                         by_side=dict(collections.Counter(x['side'] for x in rows)),
                         by_regime=dict(collections.Counter(x['regime'] for x in rows)),
