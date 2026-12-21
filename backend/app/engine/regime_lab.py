@@ -206,7 +206,7 @@ class RegimeLab(StrategyBooks):
             cs = []
         m1 = [(float(c.time), float(c.open), float(c.high), float(c.low), float(c.close), float(c.volume or 0))
               for c in cs if float(c.time) + 60 <= now]
-        sig_m1 = (len(m1), m1[-1] if m1 else None, session_date(now))
+        sig_m1 = (hash(tuple(m1)), session_date(now))   # any corrected candle forces a recompute
         if cur and cur.get("sig_m1") == sig_m1:
             cur["key"] = key
             return cur
