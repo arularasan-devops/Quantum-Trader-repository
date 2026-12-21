@@ -175,7 +175,8 @@ def simulate(inst, sig, day_bars, regimes, m1, stop_m, mode, pricer):
         last = m1[-1]; X = pricer.bid(last[4], last[0]); why = 'END'; tx = last[0]
     delayed = False
     if X is None and hasattr(pricer, 'next_bid'):
-        got = pricer.next_bid(tx, m1[-1][0] + 60)
+        d = dday(tx)
+        got = pricer.next_bid(tx, dt.datetime(d.year, d.month, d.day, 15, 30, tzinfo=IST).timestamp())
         if got:
             X, tx = got; delayed = True
     if X is None:   # never filled: the book cannot take another trade that session
