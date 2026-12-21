@@ -164,8 +164,8 @@ def simulate(inst, sig, day_bars, regimes, m1, stop_m, mode, pricer):
                 X = pricer.bid(cl, t + 60); why = w; tx = t + 60; break
     if why is None:
         last = m1[-1]; X = pricer.bid(last[4], last[0]); why = 'END'; tx = last[0]
-    if X is None:   # the book stayed busy until the trigger
-        return dict(skip=f'no recorded bid within 120 s of the {why} exit ({getattr(pricer, "miss", "?")})', exit_ts=tx)
+    if X is None:   # never filled: the book cannot take another trade that session
+        return dict(skip=f'no recorded bid within 120 s of the {why} exit ({getattr(pricer, "miss", "?")})', exit_ts=m1[-1][0])
     q = LOT[inst]; ch = charges(E, X, q, inst).total
     return dict(entry=E, exit=X, gross=round((X - E) * q, 2), costs=round(ch, 2), net=round((X - E) * q - ch, 2),
                 reason=why, exit_ts=tx, mfe=round(mfe, 1), mae=round(mae, 1), R=round(R, 1), expiry=pricer.expiry_day,
