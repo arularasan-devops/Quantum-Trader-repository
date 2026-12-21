@@ -104,7 +104,7 @@ class Real:
             self.miss = 'recorded bid empty'; return None
         self.audit.update(exit_bid=v[0], exit_ask=v[1], exit_spread_pct=round((v[1] - v[0]) / v[1] * 100, 2) if v[1] else None,
                           exit_quote_lag=tq - t)
-        return round(v[0] - SLIP, 2)
+        return max(0.05, round(v[0] - SLIP, 2))
     def next_bid(self, t, t_end):
         """(bid - slip, time) at the first later snapshot with a bid for the held strike, as the paper book waits for one."""
         for tq in self.ts[bisect.bisect_left(self.ts, t):bisect.bisect_left(self.ts, t_end)]:
@@ -112,7 +112,7 @@ class Real:
             if v and v[0] and v[0] > 0:
                 self.audit.update(exit_bid=v[0], exit_ask=v[1], exit_spread_pct=round((v[1] - v[0]) / v[1] * 100, 2) if v[1] else None,
                                   exit_quote_lag=tq - t)
-                return round(v[0] - SLIP, 2), tq
+                return max(0.05, round(v[0] - SLIP, 2)), tq
         return None
 
 def load_real():
