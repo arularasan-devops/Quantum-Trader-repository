@@ -53,6 +53,7 @@ from app.engine import syed_books
 from app.engine import research_books
 from app.engine import ema_books
 from app.engine import nifty_lab
+from app.engine import regime_lab
 from app.engine import lab_books
 from app.engine import paper_positions
 from app.engine import recovery as rec_eng
@@ -2509,6 +2510,7 @@ class AppState:
         research_books.on_tick(self, decision, chain, now)
         ema_books.on_tick(self, decision, chain, now)
         nifty_lab.on_tick(self, decision, chain, now)
+        regime_lab.on_tick(self, decision, chain, now)
         lab_books.on_tick(self, decision, chain, now)
 
         # Phase 23 — the break-even hurdle shadow. It runs AFTER the auto-trader

@@ -30,6 +30,7 @@ from app.analysis import signal_visibility
 from app.config import settings
 from app.engine import weights as weights_store
 from app.engine import nifty_lab
+from app.engine import regime_lab
 from app.engine.account_risk import account as account_risk
 from app.execution import futures_paper
 from app.execution import live_control
@@ -542,6 +543,9 @@ class Hub:
                     watched.add(st.instrument)
                 # NIFTY Lab (paper) stop/target are checked on ticks too.
                 if nifty_lab.holds(st.instrument):
+                    watched.add(st.instrument)
+                # Regime Lab (paper): stops/targets/trails and completed-bar entries are checked on ticks.
+                if regime_lab.holds(st.instrument) or regime_lab.wants(st.instrument):
                     watched.add(st.instrument)
             priority = [st for st in active if st.instrument in watched]
             background = [st for st in active if st.instrument not in watched]
@@ -2178,6 +2182,45 @@ async def ema_books_signals(book: str | None = None, limit: int = 200) -> dict:
 
 
 
+@app.get("/api/regime-lab")
+async def regime_lab_summary() -> dict:
+    """PAPER NIFTY/SENSEX Regime Lab: 12 M-* books (6 strategies x 2), read-only."""
+    return regime_lab.books().summary()
+
+
+@app.get("/api/regime-lab/trades")
+async def regime_lab_trades(book: str | None = None, status: str | None = None,
+                            page: int = 1, page_size: int = 200,
+                            since: float | None = None, until: float | None = None) -> dict:
+    return regime_lab.books().trades(book, status, max(1, page), max(1, min(page_size, 1000)), since, until)
+
+
+@app.get("/api/regime-lab/daily")
+async def regime_lab_daily(book: str | None = None, days: int = 60) -> dict:
+    return {"rows": regime_lab.books().daily(book, max(1, min(days, 400)))}
+
+
+@app.get("/api/regime-lab/signals")
+async def regime_lab_signals(book: str | None = None, limit: int = 200) -> dict:
+    return {"rows": regime_lab.books().signals(book, limit)}
+
+
+@app.get("/api/regime-lab/execution")
+async def regime_lab_execution(book: str | None = None, limit: int = 500) -> dict:
+    return {"rows": regime_lab.books().execution(book, limit)}
+
+
+@app.get("/api/regime-lab/intel")
+async def regime_lab_intel() -> dict:
+    """Market Intelligence per instrument; unavailable fields read NOT AVAILABLE."""
+    return regime_lab.books().intel()
+
+
+@app.get("/api/regime-lab/intel/history")
+async def regime_lab_intel_history(instrument: str | None = None, limit: int = 200) -> dict:
+    return {"rows": regime_lab.books().intel_history(instrument, limit)}
+
+
 @app.get("/api/nifty-lab")
 async def nifty_lab_summary() -> dict:
     """PAPER NIFTY Option Buying Lab (N- books, ledger only, no orders; NIFTY only)."""
@@ -2257,10 +2300,11 @@ async def lab_books_analytics(by: str = "strategy") -> dict:
         raise HTTPException(400, str(e)) from e
 
 # "all" includes the Option Lab (L-*); "paper" is the original Paper Books only.
-BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-', 'R-', 'E-', 'N-')",
+BOOK_FAMILIES = {"all": "1 = 1", "paper": "substr(book, 1, 2) NOT IN ('S-', 'Y-', 'L-', 'R-', 'E-', 'N-', 'M-')",
                  "strategy": "substr(book, 1, 2) = 'S-'", "syed": "substr(book, 1, 2) = 'Y-'",
                  "lab": "substr(book, 1, 2) = 'L-'", "research": "substr(book, 1, 2) = 'R-'",
-                 "ema": "substr(book, 1, 2) = 'E-'", "nifty": "substr(book, 1, 2) = 'N-'"}
+                 "ema": "substr(book, 1, 2) = 'E-'", "nifty": "substr(book, 1, 2) = 'N-'",
+                 "regime": "substr(book, 1, 2) = 'M-'"}
 
 
 @app.get("/api/books/export.csv")
@@ -2276,16 +2320,19 @@ async def books_export_csv(kind: str = "trades", family: str = "all", book: str 
     from app.journal.store import session_date
 
     if kind not in ("trades", "signals", "daily", "execution") or family not in BOOK_FAMILIES:
-        raise HTTPException(400, "kind must be trades|signals|daily|execution, family all|paper|strategy|syed|lab|research|ema|nifty")
+        raise HTTPException(400, "kind must be trades|signals|daily|execution, family all|paper|strategy|syed|lab|research|ema|nifty|regime")
     table, col, order = {"trades": ("jr_book_trades", "entry_ts", "entry_ts, book"),
                          "signals": ("jr_book_signals", "ts", "ts, book"),
                          "daily": ("jr_book_daily", "day", "day, book"),
-                         "execution": ("nl_exec", "day", "day, book")}[kind]
+                         "execution": ("nl_exec" if family == "nifty" else "ml_exec", "day", "day, book")}[kind]
     if kind == "execution":
-        if family != "nifty":
-            raise HTTPException(400, "execution CSV exists for family=nifty only")
-        from app.engine import nifty_lab
-        nifty_lab.books()  # creates nl_exec on first use
+        if family not in ("nifty", "regime"):
+            raise HTTPException(400, "execution CSV exists for family=nifty|regime only")
+        if family == "nifty":
+            from app.engine import nifty_lab
+            nifty_lab.books()  # creates nl_exec on first use
+        else:
+            regime_lab.books()  # creates ml_exec on first use
     where, args = [BOOK_FAMILIES[family]], []
     if book:
         where.append("book = ?")

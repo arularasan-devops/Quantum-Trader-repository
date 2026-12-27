@@ -919,6 +919,14 @@ class Settings(BaseSettings):
     nifty_lab_enabled: bool = False
     nifty_lab_capital: float = 250000.0
     nifty_lab_slippage: float = 0.05
+    # PAPER NIFTY/SENSEX Regime Lab (engine/regime_lab.py): 6 strategies x NIFTY/SENSEX = 12 M-* books,
+    # ₹2.5L each, exactly 1 lot, one open position per book, 4-state regime gate, fills at a fresh
+    # ask/bid +/- regime_lab_slippage. Ledger only, no orders. Off unless QT_REGIME_LAB_ENABLED=true.
+    regime_lab_enabled: bool = False
+    regime_lab_capital: float = 250000.0
+    regime_lab_slippage: float = 0.05
+    regime_lab_max_spread_pct: float = 3.0
+    regime_lab_max_quote_age: float = 5.0
     # PAPER Option Buying Lab (engine/lab_books.py): one ₹2.5L L- book per catalogue
     # strategy and instrument, forward paper on the live feed under the frozen Lab
     # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
