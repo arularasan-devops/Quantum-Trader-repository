@@ -927,6 +927,22 @@ class Settings(BaseSettings):
     regime_lab_slippage: float = 0.05
     regime_lab_max_spread_pct: float = 3.0
     regime_lab_max_quote_age: float = 5.0
+    # PAPER Strategy Lab (engine/strategy_lab.py): 26 strategies + 10 combinations on NIFTY/SENSEX CE/PE,
+    # one X-* book per strategy/combination (fixed ₹2.5L each, ledger, P&L), exactly 1 lot (fixed in the engine), one stop and
+    # one fixed target (1:2 or 1:3 of the actual fill), fresh ask entry / fresh bid exit +/- slippage.
+    # Ledger only, no orders. Off unless QT_STRATEGY_LAB_ENABLED=true. Guards apply to this Lab only.
+    strategy_lab_enabled: bool = False
+    strategy_lab_slippage: float = 0.05
+    strategy_lab_max_spread_pct: float = 3.0
+    strategy_lab_max_quote_age: float = 5.0
+    strategy_lab_retry_sec: float = 60.0
+    strategy_lab_rr: float = 2.0                 # 2 or 3 (1:2 / 1:3); anything else falls back to 2
+    strategy_lab_rr_overrides: str = ""          # e.g. "ORB:3,C_FIB_TREND:3"
+    strategy_lab_disabled: str = ""              # comma list of strategy/combination ids to switch off
+    strategy_lab_daily_max_loss: float = 5000.0  # per book, net ₹ for the session; 0 = off
+    strategy_lab_giveback_trigger: float = 3000.0  # per book: after this day peak (net ₹) ...
+    strategy_lab_giveback_pct: float = 50.0        # ... stop new entries once this % of the peak is given back
+    strategy_lab_cooldown_min: float = 15.0      # per book and instrument, after a losing trade
     # PAPER Option Buying Lab (engine/lab_books.py): one ₹2.5L L- book per catalogue
     # strategy and instrument, forward paper on the live feed under the frozen Lab
     # policy v1. Ledger only; never the broker. Off unless QT_LAB_BOOKS_ENABLED=true.
