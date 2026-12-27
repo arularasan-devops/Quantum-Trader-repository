@@ -44,6 +44,7 @@ INSTRUMENTS = ("NIFTY", "SENSEX")
 CANDLES = 3000
 BAR_POLL_SEC = 5
 LATE_R = 0.5
+THIN_BID_WAIT = 30      # s to wait for a top bid that carries the whole position before filling anyway (flagged)
 TIME_EXIT = RC.TIME_EXIT
 PREM_LOOKBACK = 180      # s: premium momentum = ATM mid now vs ~3 minutes ago, same contract
 FINAL = ("TAKEN", "REJECTED", "NO_QUOTE", "MISSED", "EXPIRED")
@@ -544,6 +545,11 @@ class StrategyLab(StrategyBooks):
                         self._save_exec(p.trade_id, exit_trigger=trig, exit_trigger_ts=now)
                 if not trig or not fresh:
                     continue      # a stale or missing bid is never an exit price; retried next tick
+                bsz = getattr(q, "bid_size", None)
+                if bsz is not None and int(bsz) < p.qty:
+                    if now - float(self._exec.get(p.trade_id, {}).get("exit_trigger_ts") or now) < THIN_BID_WAIT:
+                        continue   # top bid smaller than the position: wait for a bid that carries it
+                    trig = f"{trig} (thin bid {int(bsz)} < {p.qty})"
                 ask = _num(getattr(q, "ask", None)) or 0.0
                 fill = round(max(0.05, bid - self._slip()), 2)
                 bts = getattr(q, "book_ts", None)
