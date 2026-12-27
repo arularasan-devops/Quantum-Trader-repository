@@ -119,7 +119,6 @@ export default function StrategyLabBoard() {
   const [trades, setTrades] = useState<Row[]>([]);
   const [hist, setHist] = useState<Row[]>([]);
   const [exec, setExec] = useState<Row[]>([]);
-  const [daily, setDaily] = useState<Row[]>([]);
   const [tab, setTab] = useState<Tab>("Strategies");
   const [err, setErr] = useState<string | null>(null);
 
@@ -131,12 +130,11 @@ export default function StrategyLabBoard() {
         const s = await j("");
         const since = s.run_start ?? 0;
         // Active views are the current run only: open trades, this run's signals; closed trades go to History.
-        const [sg, t, h, ex, dl] = await Promise.all([j(`/signals?limit=1000&since=${since}`), j("/trades?status=OPEN&page_size=1000"),
-          j("/trades?status=CLOSED&page_size=1000"), j("/execution?limit=2000"), j("/daily?days=120")]);
+        const [sg, t, h, ex] = await Promise.all([j(`/signals?limit=5000&since=${since}`), j("/trades?status=OPEN&page_size=1000"),
+          j("/trades?status=CLOSED&page_size=1000"), j("/execution?limit=2000")]);
         if (!alive) return;
-        const runDay = String(s.run_start_iso || "").slice(0, 10);
         setSum(s); setSigs(sg.rows || []); setTrades(t.rows || []); setHist(h.rows || []); setExec(ex.rows || []);
-        setDaily((dl.rows || []).filter((r: Row) => !runDay || String(r.day) >= runDay)); setErr(null);
+        setErr(null);
       } catch (e) {
         if (alive) setErr(String(e));
       }
@@ -148,19 +146,25 @@ export default function StrategyLabBoard() {
 
   const exBy: Record<string, Row> = useMemo(() => Object.fromEntries(exec.map((e) => [e.trade_id, e])), [exec]);
   const today = sum?.today;
-  const closed = hist.filter((t) => (t.entry_ts ?? 0) >= (sum?.run_start ?? 0));
+  const closed = useMemo(() => hist.filter((t) => (t.entry_ts ?? 0) >= (sum?.run_start ?? 0)), [hist, sum?.run_start]);
   const byDay = useMemo(() => {
+    // Current run only, from its own trades and signals (jr_book_daily rows would mix runs on the same date).
     const m: Record<string, Row> = {};
-    for (const r of daily) {
-      const d = (m[r.day] ||= { day: r.day, trades: 0, wins: 0, losses: 0, gross: 0, costs: 0, net: 0, signals: 0, taken: 0 });
-      d.trades += r.trades || 0; d.wins += r.wins || 0; d.losses += r.losses || 0; d.gross += r.gross_pnl || 0;
-      d.costs += r.costs || 0; d.net += r.net_pnl || 0; d.signals += r.signals || 0; d.taken += r.taken || 0;
+    const row = (d: string) => (m[d] ||= { day: d, trades: 0, wins: 0, losses: 0, gross: 0, costs: 0, net: 0, signals: 0, taken: 0 });
+    for (const t of closed) {
+      const d = row(String(t.exit_ts_iso || "").slice(0, 10));
+      d.trades += 1; d.wins += (t.net_pnl || 0) > 0 ? 1 : 0; d.losses += (t.net_pnl || 0) > 0 ? 0 : 1;
+      d.gross += t.gross_pnl || 0; d.costs += t.costs || 0; d.net += t.net_pnl || 0;
     }
-    const rows = Object.values(m).sort((a, b) => String(a.day).localeCompare(String(b.day)));
+    for (const r of sigs) {
+      const d = row(String(r.day));
+      d.signals += 1; d.taken += r.status === "TAKEN" ? 1 : 0;
+    }
+    const rows = Object.values(m).sort((x, y) => String(x.day).localeCompare(String(y.day)));
     let cum = 0;
     for (const r of rows) { cum += r.net; r.cum = cum; }
     return rows.reverse();
-  }, [daily]);
+  }, [closed, sigs]);
   const open = (sum?.books || []).flatMap((b: Row) => (b.open || []).map((o: Row) => ({ ...o, book: b.book })));
   const counts: Row = sum?.signal_counts_today || {};
   const isStatus = (r: Row, ...s: string[]) => s.includes(r.status);
