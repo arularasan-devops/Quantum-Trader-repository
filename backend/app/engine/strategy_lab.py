@@ -127,7 +127,20 @@ class StrategyLab(StrategyBooks):
         self._exec = {r["trade_id"]: dict(r) for r in self.db.query("SELECT * FROM sl_exec")}
         self._pending: dict[str, dict] = {}
         now = time.time()
+        # A restart between the ledger write and the execution/signal writes: reconcile from the ledger.
+        for r in self.db.query("SELECT t.trade_id, t.status, t.exit_ts, t.exit_ts_iso, t.exit_price, t.exit_reason, "
+                               "t.gross_pnl, t.costs, t.net_pnl FROM jr_book_trades t WHERE t.status = 'CLOSED' "
+                               f"AND {self.scope_sql}"):
+            e = self._exec.get(r["trade_id"])
+            if e is not None and e.get("exit_fill") is None:
+                self._save_exec(r["trade_id"], exit_fill=r["exit_price"], exit_ts=r["exit_ts"], exit_ts_iso=r["exit_ts_iso"],
+                                exit_reason=r["exit_reason"], gross_pnl=r["gross_pnl"], charges=r["costs"],
+                                net_pnl=r["net_pnl"])
         for r in self.db.query("SELECT * FROM sl_signals WHERE status = 'PENDING'"):
+            tid = stable_id("xltrade", r["book"], r["id"])
+            if self.db.query_one("SELECT 1 AS x FROM jr_book_trades WHERE trade_id = ?", (tid,)):
+                self._final(r["id"], "TAKEN", "entry recorded in the ledger before a restart", now, trade_id=tid)
+                continue
             if now > float(r["bar_t_end"]) + self._retry():
                 self._final(r["id"], "EXPIRED", "engine restarted after the quote window; not entered late", now)
             else:
