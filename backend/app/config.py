@@ -928,12 +928,10 @@ class Settings(BaseSettings):
     regime_lab_max_spread_pct: float = 3.0
     regime_lab_max_quote_age: float = 5.0
     # PAPER Strategy Lab (engine/strategy_lab.py): 26 strategies + 10 combinations on NIFTY/SENSEX CE/PE,
-    # one X-* book per strategy/combination (own capital, ledger, P&L), 1 lot, one individual stop and
+    # one X-* book per strategy/combination (fixed ₹2.5L each, ledger, P&L), exactly 1 lot (fixed in the engine), one stop and
     # one fixed target (1:2 or 1:3 of the actual fill), fresh ask entry / fresh bid exit +/- slippage.
     # Ledger only, no orders. Off unless QT_STRATEGY_LAB_ENABLED=true. Guards apply to this Lab only.
     strategy_lab_enabled: bool = False
-    strategy_lab_capital: float = 250000.0
-    strategy_lab_lots: int = 1
     strategy_lab_slippage: float = 0.05
     strategy_lab_max_spread_pct: float = 3.0
     strategy_lab_max_quote_age: float = 5.0

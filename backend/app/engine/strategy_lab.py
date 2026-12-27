@@ -1,9 +1,11 @@
 """PAPER Strategy Lab (Lab id STRATEGY_LAB_X1): 26 strategies + 10 combinations on NIFTY/SENSEX CE/PE.
 
 Books ``X-<STRATEGY>`` (ids in analysis/strategy_lab_core.STRATEGIES): one independent book per strategy or
-combination with its own capital (``strategy_lab_capital``), balance, ledger rows (``jr_book_trades``),
+combination with its own fixed ₹2,50,000 virtual capital (never shared), balance, ledger rows (``jr_book_trades``),
 signal journal, daily rows and execution detail (``sl_exec``). A book holds at most one position per
-instrument; NIFTY/SENSEX and CE/PE are reported separately. 1 lot (``strategy_lab_lots``).
+instrument; NIFTY/SENSEX and CE/PE are reported separately. Exactly 1 lot per trade, enforced here (no
+scaling, averaging or add-on lots). Runs (``sl_runs``): the dashboard shows the current run only; older
+records stay in the database and in the History view.
 
 Signals: every completed 5-minute futures bar is evaluated once (``sl_bars``); each signal is written to
 ``sl_signals`` at once with every confirmation result and is driven to a final status in the same tick when
@@ -47,6 +49,9 @@ LATE_R = 0.5
 THIN_BID_WAIT = 30      # s to wait for a top bid that carries the whole position before filling anyway (flagged)
 TIME_EXIT = RC.TIME_EXIT
 PREM_LOOKBACK = 180      # s: premium momentum = ATM mid now vs ~3 minutes ago, same contract
+LOTS = 1                 # exactly one lot per trade, every strategy, NIFTY/SENSEX CE/PE
+CAPITAL = 250000.0       # independent virtual capital per strategy book
+RUN_ID = "RUN2-1LOT-250K"  # current run; records of earlier runs are kept but not shown as active
 FINAL = ("TAKEN", "REJECTED", "NO_QUOTE", "MISSED", "EXPIRED")
 
 _DDL = [
@@ -73,6 +78,9 @@ _DDL = [
         exit_bid DOUBLE PRECISION, exit_ask DOUBLE PRECISION, exit_quote_age DOUBLE PRECISION,
         exit_fill DOUBLE PRECISION, exit_spot DOUBLE PRECISION, exit_ts DOUBLE PRECISION, exit_ts_iso TEXT,
         exit_reason TEXT, gross_pnl DOUBLE PRECISION, charges DOUBLE PRECISION, net_pnl DOUBLE PRECISION)""",
+    """CREATE TABLE IF NOT EXISTS sl_runs (
+        run_id TEXT PRIMARY KEY, started_ts DOUBLE PRECISION NOT NULL, started_iso TEXT, lots INTEGER,
+        capital DOUBLE PRECISION)""",
     """CREATE TABLE IF NOT EXISTS sl_bars (
         instrument TEXT NOT NULL, bar_t_end DOUBLE PRECISION NOT NULL, ts DOUBLE PRECISION, signals INTEGER,
         not_available TEXT, PRIMARY KEY (instrument, bar_t_end))""",
@@ -115,8 +123,17 @@ class StrategyLab(StrategyBooks):
         PaperBooks.__init__(self, db, specs=[])
         for ddl in _SB_DDL + _DDL:
             self.db.execute(ddl)
-        cap = float(settings.strategy_lab_capital)
-        self.books = [Book(book_id(s), cap, "1 LOT") for s in X.STRATEGIES]
+        for tbl in ("sl_signals", "sl_exec"):
+            try:
+                self.db.execute(f"ALTER TABLE {tbl} ADD COLUMN {'IF NOT EXISTS ' if self.db.is_postgres else ''}run_id TEXT")
+            except Exception:  # noqa: BLE001  sqlite: column already exists
+                pass
+        t0 = time.time()
+        self.db.execute("INSERT INTO sl_runs (run_id, started_ts, started_iso, lots, capital) VALUES (?,?,?,?,?) "
+                        "ON CONFLICT (run_id) DO NOTHING", (RUN_ID, t0, iso(t0), LOTS, CAPITAL))
+        self.run_start = float((self.db.query_one("SELECT started_ts FROM sl_runs WHERE run_id = ?", (RUN_ID,)) or {})
+                               .get("started_ts") or t0)
+        self.books = [Book(book_id(s), CAPITAL, "1 LOT") for s in X.STRATEGIES]
         self._by_id = {b.id: b for b in self.books}
         self.realized: dict[str, float] = {}
         self._bars: dict[str, dict] = {}
@@ -175,10 +192,15 @@ class StrategyLab(StrategyBooks):
         return strategy not in _csv(settings.strategy_lab_disabled)
 
     def size(self, b: Book, entry: float, stop: float, lot_size: int) -> tuple[int, float]:
-        lots = max(1, int(settings.strategy_lab_lots))
-        if entry <= 0 or lot_size <= 0 or self.available(b) < entry * lot_size * lots:
+        """Always exactly LOTS (1) lot when this book's own capital covers it; otherwise none. Never more."""
+        if entry <= 0 or lot_size <= 0 or self.available(b) < entry * lot_size * LOTS:
             return 0, 0.0
-        return lots, 0.0
+        return LOTS, 0.0
+
+    def _refresh_realized(self, b: Book) -> None:
+        r = self.db.query_one("SELECT COALESCE(SUM(net_pnl), 0) AS n FROM jr_book_trades WHERE book = ? "
+                              "AND status = 'CLOSED' AND entry_ts >= ?", (b.id, self.run_start))
+        self.realized[b.id] = float((r or {}).get("n") or 0.0)
 
     @staticmethod
     def _fresh(q, now: float, after: float | None = None) -> bool:
@@ -387,7 +409,7 @@ class StrategyLab(StrategyBooks):
         sid = stable_id("xlab", bk, inst, s["t"], s["dirn"])
         if self.db.query_one("SELECT 1 AS x FROM sl_signals WHERE id = ?", (sid,)):
             return       # duplicate: this book already has this bar/side signal
-        row = dict(id=sid, lab_id=LAB_ID, book=bk, strategy=s["strategy"], kind=s["kind"], instrument=inst,
+        row = dict(id=sid, lab_id=LAB_ID, run_id=RUN_ID, book=bk, strategy=s["strategy"], kind=s["kind"], instrument=inst,
                    side=s["side"], dirn=s["dirn"], day=session_date(s["t"]), bar_end=_hhmm(s["end"]),
                    bar_t_end=s["t"], ts=now, ts_iso=iso(now), underlying=s["entry_ref"], atr=round(s["atr"], 3),
                    stop_spot=s["stop_spot"], risk_pts=s["risk_pts"], regime=regime, reason=s["reason"],
@@ -407,7 +429,7 @@ class StrategyLab(StrategyBooks):
     def _guard(self, b: Book, inst: str, now: float) -> str | None:
         day = session_date(now)
         rows = self.db.query("SELECT instrument, net_pnl, exit_ts FROM jr_book_trades WHERE book = ? AND status = 'CLOSED' "
-                             "AND substr(exit_ts_iso, 1, 10) = ? ORDER BY exit_ts", (b.id, day))
+                             "AND substr(exit_ts_iso, 1, 10) = ? AND entry_ts >= ? ORDER BY exit_ts", (b.id, day, self.run_start))
         cum = peak = 0.0
         for r in rows:
             cum += float(r["net_pnl"] or 0)
@@ -463,10 +485,9 @@ class StrategyLab(StrategyBooks):
         if spr > float(settings.strategy_lab_max_spread_pct):
             return self._final(sid, "REJECTED", f"spread {spr:.2f}% > {settings.strategy_lab_max_spread_pct:g}%", now, q)
         lot = int(getattr(q, "lot_size", None) or get_spec(inst).lot_size or 0)
-        lots_cfg = max(1, int(settings.strategy_lab_lots))
         as_ = getattr(q, "ask_size", None)
-        if as_ is not None and int(as_) < lot * lots_cfg:
-            return self._final(sid, "REJECTED", f"ask size {as_} < {lots_cfg} lot ({lot * lots_cfg})", now, q)
+        if as_ is not None and int(as_) < lot * LOTS:
+            return self._final(sid, "REJECTED", f"ask size {as_} < 1 lot ({lot})", now, q)
         stop_spot, risk = float(r["stop_spot"]), float(r["risk_pts"])
         if (spot - stop_spot) * dirn <= 0:
             return self._final(sid, "REJECTED", f"{inst} {spot:g} already through the stop {stop_spot:g}", now, q)
@@ -482,8 +503,8 @@ class StrategyLab(StrategyBooks):
         rr = self.rr(r["strategy"])
         stop_p, tgt_p = round(fill - prem_risk, 2), round(fill + rr * prem_risk, 2)
         lots, _ = self.size(b, fill, stop_p, lot)
-        if lots < 1:
-            return self._final(sid, "REJECTED", "book's own available capital cannot carry the lot", now, q)
+        if lots != LOTS:
+            return self._final(sid, "REJECTED", "book's own ₹2,50,000 capital cannot carry 1 lot", now, q)
         tid = stable_id("xltrade", b.id, sid)
         p = Pos(tid, inst, q.symbol, lot, lots, fill, stop_p, tgt_p, None, None, now, fill, mark=bid)
         label = X.STRATEGIES[r["strategy"]]["label"]
@@ -499,7 +520,7 @@ class StrategyLab(StrategyBooks):
         self._open(b, _S, _D, p, {"stop": stop_p, "t1": tgt_p, "t2": None, "t3": None},
                    round(prem_risk * lot * lots, 2), note, now)
         bts = getattr(q, "book_ts", None)
-        self._save_exec(tid, lab_id=LAB_ID, book=b.id, strategy=r["strategy"], kind=r["kind"], instrument=inst,
+        self._save_exec(tid, lab_id=LAB_ID, run_id=RUN_ID, book=b.id, strategy=r["strategy"], kind=r["kind"], instrument=inst,
                         side=side, day=session_date(now), signal_id=sid, signal_ts=t0, entry_ts=now,
                         entry_ts_iso=iso(now), entry_spot=spot, stop_spot=stop_spot, risk_pts=risk,
                         option_symbol=q.symbol, strike=_num(q.strike), expiry=str(getattr(q, "expiry", "") or "") or None,
@@ -565,10 +586,24 @@ class StrategyLab(StrategyBooks):
     # -------------------------------------------------------------- reports
     def summary(self) -> dict:
         out = super().summary()
-        ex = self.db.query("SELECT e.book, e.instrument, e.side, e.exit_reason, t.net_pnl, t.status FROM sl_exec e "
-                           "JOIN jr_book_trades t ON t.trade_id = e.trade_id")
+        ex = self.db.query("SELECT e.book, e.instrument, e.side, e.exit_reason, t.net_pnl, t.costs, t.status, t.exit_ts "
+                           "FROM sl_exec e JOIN jr_book_trades t ON t.trade_id = e.trade_id WHERE t.entry_ts >= ? "
+                           "ORDER BY t.exit_ts", (self.run_start,))
         for row in out["books"]:
             sid = row["book"][len(PREFIX):]
+            nets = [float(e["net_pnl"] or 0) for e in ex if e["book"] == row["book"] and e["status"] == "CLOSED"]
+            wins, losses = [n for n in nets if n > 0], [n for n in nets if n <= 0]
+            cum = peak = dd = 0.0
+            for n in nets:
+                cum += n
+                peak = max(peak, cum)
+                dd = max(dd, peak - cum)
+            row.update(trades=len(nets), wins=len(wins), win_rate=round(len(wins) / len(nets) * 100, 1) if nets else None,
+                       net_pnl=round(sum(nets), 2), return_pct=round(sum(nets) / CAPITAL * 100, 2), max_drawdown=round(dd, 2),
+                       costs=round(sum(float(e["costs"] or 0) for e in ex if e["book"] == row["book"] and e["status"] == "CLOSED"), 2),
+                       profit_factor=round(sum(wins) / -sum(losses), 2) if losses and sum(losses) < 0 else None,
+                       best_trade=round(max(nets), 2) if nets else None, worst_trade=round(min(nets), 2) if nets else None,
+                       capital=CAPITAL, lots=LOTS)
             cfg = X.STRATEGIES.get(sid, {})
             mine = [e for e in ex if e["book"] == row["book"] and e["status"] == "CLOSED"]
             split = {}
@@ -594,7 +629,7 @@ class StrategyLab(StrategyBooks):
                          entry_spot=e.get("entry_spot"), exit_trigger=e.get("exit_trigger"), regime=e.get("regime"))
         day = session_date(time.time())
         counts = {r["status"]: int(r["n"]) for r in self.db.query(
-            "SELECT status, COUNT(*) AS n FROM sl_signals WHERE day = ? GROUP BY status", (day,))}
+            "SELECT status, COUNT(*) AS n FROM sl_signals WHERE day = ? AND run_id = ? GROUP BY status", (day, RUN_ID))}
         closed = [e for e in ex if e["status"] == "CLOSED"]
 
         def agg(rows):
@@ -602,13 +637,13 @@ class StrategyLab(StrategyBooks):
             return dict(trades=len(xs), wins=sum(1 for v in xs if v > 0), net=round(sum(xs), 2),
                         win_rate=round(sum(1 for v in xs if v > 0) / len(xs) * 100, 1) if xs else None)
         out.update(
-            lab_id=LAB_ID, prefix=PREFIX, instruments=list(INSTRUMENTS), today=day, signal_counts_today=counts,
+            lab_id=LAB_ID, run_id=RUN_ID, run_start=self.run_start, run_start_iso=iso(self.run_start), prefix=PREFIX, instruments=list(INSTRUMENTS), today=day, signal_counts_today=counts,
             by_instrument={i: agg([e for e in closed if e["instrument"] == i]) for i in INSTRUMENTS},
             by_side={s: agg([e for e in closed if e["side"] == s]) for s in ("CE", "PE")},
             by_instrument_side={f"{i} {s}": agg([e for e in closed if e["instrument"] == i and e["side"] == s])
                                 for i in INSTRUMENTS for s in ("CE", "PE")},
             confirmations={k: v["label"] for k, v in X.CONFIRMATIONS.items()},
-            config=dict(capital=float(settings.strategy_lab_capital), lots=max(1, int(settings.strategy_lab_lots)),
+            config=dict(capital=CAPITAL, lots=LOTS,
                         slippage=self._slip(), max_spread_pct=float(settings.strategy_lab_max_spread_pct),
                         max_quote_age=float(settings.strategy_lab_max_quote_age), retry_sec=self._retry(),
                         rr_default=self.rr("__default__"), rr_overrides=settings.strategy_lab_rr_overrides,
@@ -621,8 +656,11 @@ class StrategyLab(StrategyBooks):
         return out
 
     def lab_signals(self, status: str | None = None, book: str | None = None, kind: str | None = None,
-                    day: str | None = None, limit: int = 300) -> list[dict]:
+                    day: str | None = None, limit: int = 300, since: float | None = None) -> list[dict]:
         where, args = ["1 = 1"], []
+        if since is not None:
+            where.append("ts >= ?")
+            args.append(float(since))
         for col, v in (("book", book), ("kind", kind), ("day", day)):
             if v:
                 where.append(f"{col} = ?")
@@ -671,4 +709,4 @@ def on_tick(st, decision, chain, now: float) -> None:
         _log.exception("strategy lab tick failed")
 
 
-__all__ = ["books", "holds", "wants", "on_tick", "book_id", "INSTRUMENTS", "PREFIX", "LAB_ID"]
+__all__ = ["CAPITAL", "INSTRUMENTS", "LAB_ID", "LOTS", "PREFIX", "RUN_ID", "book_id", "books", "holds", "on_tick", "wants"]

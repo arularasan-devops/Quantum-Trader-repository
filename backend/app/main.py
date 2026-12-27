@@ -2245,9 +2245,9 @@ async def strategy_lab_daily(book: str | None = None, days: int = 60) -> dict:
 
 @app.get("/api/strategy-lab/signals")
 async def strategy_lab_signals(status: str | None = None, book: str | None = None, kind: str | None = None,
-                               day: str | None = None, limit: int = 300) -> dict:
+                               day: str | None = None, limit: int = 300, since: float | None = None) -> dict:
     """Every Lab signal with its final status and reason (PENDING / TAKEN / REJECTED / NO_QUOTE / MISSED / EXPIRED)."""
-    return {"rows": strategy_lab.books().lab_signals(status, book, kind, day, limit)}
+    return {"rows": strategy_lab.books().lab_signals(status, book, kind, day, limit, since)}
 
 
 @app.get("/api/strategy-lab/execution")

@@ -16,7 +16,7 @@ const STATUS: Record<string, string> = {
   MISSED: "text-rose-400", EXPIRED: "text-rose-400",
 };
 const TABS = ["Strategies", "Signal feed", "Pending", "Entries", "Open", "Target hits", "SL hits", "Rejected",
-  "Missed-entry exceptions", "Journal", "Daily"] as const;
+  "Missed-entry exceptions", "Open trades", "History", "Daily"] as const;
 type Tab = (typeof TABS)[number];
 
 function Card({ label, x }: { label: string; x?: Row }) {
@@ -117,6 +117,7 @@ export default function StrategyLabBoard() {
   const [sum, setSum] = useState<Row | null>(null);
   const [sigs, setSigs] = useState<Row[]>([]);
   const [trades, setTrades] = useState<Row[]>([]);
+  const [hist, setHist] = useState<Row[]>([]);
   const [exec, setExec] = useState<Row[]>([]);
   const [daily, setDaily] = useState<Row[]>([]);
   const [tab, setTab] = useState<Tab>("Strategies");
@@ -127,9 +128,15 @@ export default function StrategyLabBoard() {
     const load = async () => {
       try {
         const j = (p: string) => fetch(`${API_BASE}${api}${p}`).then((r) => r.json());
-        const [s, sg, t, ex, dl] = await Promise.all([j(""), j("/signals?limit=1000"), j("/trades?page_size=1000"), j("/execution?limit=1000"), j("/daily?days=120")]);
+        const s = await j("");
+        const since = s.run_start ?? 0;
+        // Active views are the current run only: open trades, this run's signals; closed trades go to History.
+        const [sg, t, h, ex, dl] = await Promise.all([j(`/signals?limit=1000&since=${since}`), j("/trades?status=OPEN&page_size=1000"),
+          j("/trades?status=CLOSED&page_size=1000"), j("/execution?limit=2000"), j("/daily?days=120")]);
         if (!alive) return;
-        setSum(s); setSigs(sg.rows || []); setTrades(t.rows || []); setExec(ex.rows || []); setDaily(dl.rows || []); setErr(null);
+        const runDay = String(s.run_start_iso || "").slice(0, 10);
+        setSum(s); setSigs(sg.rows || []); setTrades(t.rows || []); setHist(h.rows || []); setExec(ex.rows || []);
+        setDaily((dl.rows || []).filter((r: Row) => !runDay || String(r.day) >= runDay)); setErr(null);
       } catch (e) {
         if (alive) setErr(String(e));
       }
@@ -141,7 +148,7 @@ export default function StrategyLabBoard() {
 
   const exBy: Record<string, Row> = useMemo(() => Object.fromEntries(exec.map((e) => [e.trade_id, e])), [exec]);
   const today = sum?.today;
-  const closed = trades.filter((t) => t.status === "CLOSED");
+  const closed = hist.filter((t) => (t.entry_ts ?? 0) >= (sum?.run_start ?? 0));
   const byDay = useMemo(() => {
     const m: Record<string, Row> = {};
     for (const r of daily) {
@@ -164,7 +171,7 @@ export default function StrategyLabBoard() {
     "SL hits": closed.filter((t) => String(t.exit_reason || "").startsWith("STOP")).length,
     Rejected: sigs.filter((r) => isStatus(r, "REJECTED")).length,
     "Missed-entry exceptions": sigs.filter((r) => isStatus(r, "MISSED", "NO_QUOTE", "EXPIRED")).length,
-    Journal: trades.length,
+    "Open trades": trades.length, History: hist.length,
   };
   const cfg = sum?.config || {};
 
@@ -172,11 +179,11 @@ export default function StrategyLabBoard() {
     <div className="w-full space-y-3 p-3">
       <div className="card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="text-lg font-bold">Strategy Lab <span className="text-xs font-normal text-white/50">{sum?.lab_id ?? "STRATEGY_LAB_X1"} · X-* books</span> <span className="text-[10px] text-amber-300/80">PAPER · no orders · NIFTY/SENSEX CE/PE · PostgreSQL</span></div>
+          <div className="text-lg font-bold">Strategy Lab <span className="text-xs font-normal text-white/50">{sum?.lab_id ?? "STRATEGY_LAB_X1"} · X-* books</span> <span className="text-[10px] text-amber-300/80">PAPER · no orders · NIFTY/SENSEX CE/PE · database-backed</span> <span className="text-[10px] text-white/50">{sum?.run_id} since {ts(sum?.run_start_iso)}</span></div>
           {sum && (
             <div className="text-xs text-white/60">
               {sum.enabled ? <span className="text-emerald-400">RUNNING</span> : <span className="text-amber-300">STOPPED (QT_STRATEGY_LAB_ENABLED=false)</span>}
-              {" "}· {sum.books?.length} books × {inr(cfg.capital)} · {cfg.lots} lot · SL + fixed target 1:{cfg.rr_default}{cfg.rr_overrides ? ` (overrides ${cfg.rr_overrides})` : ""} · ask + {cfg.slippage} / bid − {cfg.slippage} · max spread {cfg.max_spread_pct}% · quote age ≤ {cfg.max_quote_age}s
+              {" "}· {sum.books?.length} books × {inr(cfg.capital)} (own, never shared) · exactly {cfg.lots} lot per trade · SL + fixed target 1:{cfg.rr_default}{cfg.rr_overrides ? ` (overrides ${cfg.rr_overrides})` : ""} · ask + {cfg.slippage} / bid − {cfg.slippage} · max spread {cfg.max_spread_pct}% · quote age ≤ {cfg.max_quote_age}s
             </div>
           )}
         </div>
@@ -270,7 +277,8 @@ export default function StrategyLabBoard() {
           ))}
           {tab === "Target hits" && <Trades rows={closed.filter((t) => String(t.exit_reason || "").startsWith("TARGET"))} exBy={exBy} />}
           {tab === "SL hits" && <Trades rows={closed.filter((t) => String(t.exit_reason || "").startsWith("STOP"))} exBy={exBy} />}
-          {tab === "Journal" && <Trades rows={trades} exBy={exBy} />}
+          {tab === "Open trades" && <Trades rows={trades} exBy={exBy} />}
+          {tab === "History" && <Trades rows={hist} exBy={exBy} />}
           {tab === "Daily" && (
             <table className="w-full text-xs tabular-nums">
               <thead className="sticky top-0 bg-black/80 text-white/50">

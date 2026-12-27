@@ -140,8 +140,21 @@ settings.strategy_lab_enabled = True
 settings.strategy_lab_giveback_trigger = 0
 dbfile = os.path.join(tempfile.mkdtemp(), "x.db")
 db = Database(f"sqlite:///{dbfile}")
+SL.StrategyLab(db)   # creates the tables and the run row; move the run start before the synthetic session
+db.execute("UPDATE sl_runs SET started_ts = ? WHERE run_id = ?", (ep(DAYS[0], 500), SL.RUN_ID))
+db.execute("INSERT INTO jr_book_trades (trade_id, book, instrument, option_symbol, lot_size, lots, entry_ts, entry_price, stop, "
+           "status, exit_ts, exit_ts_iso, net_pnl, gross_pnl, costs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+           ("old-run", "X-ORB", "NIFTY", "OLD", 65, 3, ep(DAYS[0], 400), 100, 90, "CLOSED", ep(DAYS[0], 450),
+            "2026-12-01T07:30:00", 99999, 100000, 1))
 lab = SL.StrategyLab(db)
-check("36 independent X- books with their own capital", len(lab.books) == 36 and all(b.id.startswith("X-") and b.capital == 250000 for b in lab.books))
+check("36 independent X- books, each with its own ₹2,50,000", len(lab.books) == 36 and len({b.id for b in lab.books}) == 36
+      and all(b.id.startswith("X-") and b.capital == 250000.0 for b in lab.books))
+check("lot size / capital are fixed in the engine, not settings", SL.LOTS == 1 and SL.CAPITAL == 250000.0
+      and not hasattr(settings, "strategy_lab_lots") and not hasattr(settings, "strategy_lab_capital"))
+b_orb = lab._by_id["X-ORB"]
+check("size(): exactly 1 lot whenever affordable, never more", lab.size(b_orb, 5.0, 4.0, 65) == (1, 0.0)
+      and lab.size(b_orb, 10000.0, 9000.0, 65) == (0, 0.0))
+check("an earlier run's trade is not in this run's capital or P&L", lab.realized["X-ORB"] == 0.0)
 
 # walk the session minute by minute: each completed bar is evaluated once and its signals driven to a final status
 allcs = series(wave)
@@ -172,6 +185,10 @@ check("each TAKEN signal has exactly one trade and one execution row", len(ex) =
 okrr = all(abs(e["target_premium"] - (e["entry_fill"] + e["rr"] * (e["entry_fill"] - e["stop_premium"]))) < 0.02
            and e["rr"] in (2.0, 3.0) and e["stop_premium"] < e["entry_fill"] for e in ex)
 check("SL and fixed target saved at entry; target = fill + RR x (fill - SL), RR 1:2 / 1:3", okrr)
+check("every Strategy Lab trade is exactly 1 lot (execution rows and ledger)",
+      all(e["lots"] == 1 for e in ex) and all(r["lots"] == 1 for r in db.query(
+          "SELECT lots FROM jr_book_trades WHERE substr(book, 1, 2) = 'X-' AND trade_id != 'old-run'")))
+check("trades exist across several strategies (each in its own book)", len({e["book"] for e in ex}) >= 3, {e["book"] for e in ex})
 check("entry at ask + slippage", all(abs(e["entry_fill"] - (e["entry_ask"] + 0.05)) < 1e-6 for e in ex))
 closed = db.query("SELECT t.*, e.exit_bid, e.exit_fill FROM jr_book_trades t JOIN sl_exec e ON e.trade_id = t.trade_id WHERE t.status = 'CLOSED'")
 check("target and SL exits happened", any(str(r["exit_reason"]).startswith("TARGET") for r in closed)
@@ -221,6 +238,7 @@ SL.StrategyLab(db3)
 check("restart after the window: a PENDING signal becomes EXPIRED with reason",
       db3.query_one("SELECT status, status_reason FROM sl_signals WHERE id = ?", (s3[0]["id"],))["status"] == "EXPIRED")
 b0 = lab3.books[0]
+lab3.run_start = ep(DAYS[0], 500)   # the synthetic session is in the past; count it as this run
 db3.execute("INSERT INTO jr_book_trades (trade_id, book, instrument, option_symbol, lot_size, lots, entry_ts, entry_price, stop, "
             "status, exit_ts, exit_ts_iso, net_pnl) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             ("t-loss", b0.id, "NIFTY", "X", 65, 1, now - 900, 100, 90, "CLOSED", now - 300, RC.day_of(now) + "T11:35:00", -6000))
@@ -236,6 +254,14 @@ check("Paper Books never see X- trades", not any(r["book"].startswith("X-") for 
 check("Strategy / Regime books never list X- books", not any(b.id.startswith("X-") for b in StrategyBooks(db).books + RegimeLab(db).books))
 check("X- trades exist only in X- books", all(r["book"].startswith("X-") for r in db.query("SELECT book FROM sl_exec")))
 summ = lab.summary()
+orb = next(r for r in summ["books"] if r["book"] == "X-ORB")
+check("dashboard summary excludes the earlier run's closed trade", orb["net_pnl"] < 99999 and all(r["capital"] == 250000.0
+      and r["lots"] == 1 for r in summ["books"]))
+act = lab.trades(None, "OPEN", 1, 1000)["rows"]
+check("active trade view (status=OPEN) holds open trades only", all(r["status"] == "OPEN" for r in act)
+      and not any(r["trade_id"] == "old-run" for r in act))
+check("history keeps old records in the database", any(r["trade_id"] == "old-run" for r in lab.trades(None, "CLOSED", 1, 0)["rows"]))
+check("current-run signal filter", all(r["ts"] >= lab.run_start for r in lab.lab_signals(since=lab.run_start)))
 check("summary: per-book NIFTY/SENSEX CE/PE split and Lab breakdowns",
       all("split" in r and len(r["split"]) == 4 for r in summ["books"]) and set(summ["by_instrument_side"]) ==
       {"NIFTY CE", "NIFTY PE", "SENSEX CE", "SENSEX PE"})
