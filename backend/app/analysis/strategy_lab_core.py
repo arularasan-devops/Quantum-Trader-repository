@@ -523,7 +523,7 @@ COMBOS: dict[str, dict] = {
     "C_VWAP_FUT_OI": dict(n=106, label="VWAP + Futures Direction + OI",
                           rule="VWAP reclaim signal, futures direction confirmed and ATM±2 OI change confirmed"),
     "C_MTF_CHAIN": dict(n=107, label="Multi-Timeframe + Option Chain Confirmation",
-                        rule="1m/5m/15m/30m align on this bar for the first time today (not on the previous bar), OI and PCR confirmed"),
+                        rule="1m/5m/15m/30m newly aligned on this bar (not aligned on the previous bar), OI and PCR confirmed; a later re-alignment is a fresh confirmation"),
     "C_BREADTH_VWAP_EMA": dict(n=108, label="Market Breadth + VWAP + EMA",
                                rule="EMA9 crossover signal, close beyond VWAP and breadth confirmed"),
     "C_FIB_TREND": dict(n=109, label="Fibonacci Pullback + Trend Continuation",
