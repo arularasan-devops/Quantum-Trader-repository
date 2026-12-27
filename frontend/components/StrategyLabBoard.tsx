@@ -147,24 +147,8 @@ export default function StrategyLabBoard() {
   const exBy: Record<string, Row> = useMemo(() => Object.fromEntries(exec.map((e) => [e.trade_id, e])), [exec]);
   const today = sum?.today;
   const closed = useMemo(() => hist.filter((t) => (t.entry_ts ?? 0) >= (sum?.run_start ?? 0)), [hist, sum?.run_start]);
-  const byDay = useMemo(() => {
-    // Current run only, from its own trades and signals (jr_book_daily rows would mix runs on the same date).
-    const m: Record<string, Row> = {};
-    const row = (d: string) => (m[d] ||= { day: d, trades: 0, wins: 0, losses: 0, gross: 0, costs: 0, net: 0, signals: 0, taken: 0 });
-    for (const t of closed) {
-      const d = row(String(t.exit_ts_iso || "").slice(0, 10));
-      d.trades += 1; d.wins += (t.net_pnl || 0) > 0 ? 1 : 0; d.losses += (t.net_pnl || 0) > 0 ? 0 : 1;
-      d.gross += t.gross_pnl || 0; d.costs += t.costs || 0; d.net += t.net_pnl || 0;
-    }
-    for (const r of sigs) {
-      const d = row(String(r.day));
-      d.signals += 1; d.taken += r.status === "TAKEN" ? 1 : 0;
-    }
-    const rows = Object.values(m).sort((x, y) => String(x.day).localeCompare(String(y.day)));
-    let cum = 0;
-    for (const r of rows) { cum += r.net; r.cum = cum; }
-    return rows.reverse();
-  }, [closed, sigs]);
+  // Current run only, aggregated in the database over every row (not a capped page).
+  const byDay: Row[] = sum?.daily_run || [];
   const open = (sum?.books || []).flatMap((b: Row) => (b.open || []).map((o: Row) => ({ ...o, book: b.book })));
   const counts: Row = sum?.signal_counts_today || {};
   const isStatus = (r: Row, ...s: string[]) => s.includes(r.status);

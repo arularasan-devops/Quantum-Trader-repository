@@ -631,12 +631,31 @@ class StrategyLab(StrategyBooks):
         counts = {r["status"]: int(r["n"]) for r in self.db.query(
             "SELECT status, COUNT(*) AS n FROM sl_signals WHERE day = ? AND run_id = ? GROUP BY status", (day, RUN_ID))}
         closed = [e for e in ex if e["status"] == "CLOSED"]
+        daily_run = {}
+        for r in self.db.query(
+                "SELECT substr(exit_ts_iso, 1, 10) AS day, COUNT(*) AS trades, "
+                "SUM(CASE WHEN net_pnl > 0 THEN 1 ELSE 0 END) AS wins, COALESCE(SUM(gross_pnl), 0) AS gross, "
+                "COALESCE(SUM(costs), 0) AS costs, COALESCE(SUM(net_pnl), 0) AS net FROM jr_book_trades "
+                f"WHERE {self.scope_sql} AND status = 'CLOSED' AND entry_ts >= ? GROUP BY substr(exit_ts_iso, 1, 10)",
+                (self.run_start,)):
+            daily_run[r["day"]] = dict(day=r["day"], trades=int(r["trades"]), wins=int(r["wins"] or 0),
+                                       losses=int(r["trades"]) - int(r["wins"] or 0), gross=round(float(r["gross"]), 2),
+                                       costs=round(float(r["costs"]), 2), net=round(float(r["net"]), 2), signals=0, taken=0)
+        for r in self.db.query("SELECT day, COUNT(*) AS n, SUM(CASE WHEN status = 'TAKEN' THEN 1 ELSE 0 END) AS tk "
+                               "FROM sl_signals WHERE run_id = ? GROUP BY day", (RUN_ID,)):
+            d = daily_run.setdefault(r["day"], dict(day=r["day"], trades=0, wins=0, losses=0, gross=0.0, costs=0.0, net=0.0))
+            d.update(signals=int(r["n"]), taken=int(r["tk"] or 0))
+        cum = 0.0
+        for d in sorted(daily_run.values(), key=lambda x: x["day"]):
+            cum += d["net"]
+            d["cum"] = round(cum, 2)
 
         def agg(rows):
             xs = [float(e["net_pnl"] or 0) for e in rows]
             return dict(trades=len(xs), wins=sum(1 for v in xs if v > 0), net=round(sum(xs), 2),
                         win_rate=round(sum(1 for v in xs if v > 0) / len(xs) * 100, 1) if xs else None)
         out.update(
+            daily_run=sorted(daily_run.values(), key=lambda x: x["day"], reverse=True),
             lab_id=LAB_ID, run_id=RUN_ID, run_start=self.run_start, run_start_iso=iso(self.run_start), prefix=PREFIX, instruments=list(INSTRUMENTS), today=day, signal_counts_today=counts,
             by_instrument={i: agg([e for e in closed if e["instrument"] == i]) for i in INSTRUMENTS},
             by_side={s: agg([e for e in closed if e["side"] == s]) for s in ("CE", "PE")},
