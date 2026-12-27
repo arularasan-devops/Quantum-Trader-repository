@@ -6,6 +6,7 @@ import BooksCsvDownloads from "./BooksCsvDownloads";
 
 // PAPER NIFTY/SENSEX Regime Lab: 12 M-* books (6 strategies x 2) + shared Market Intelligence.
 // Every value comes from the backend; missing data is shown as NOT AVAILABLE, never filled.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 const NA = "NOT AVAILABLE";
 const inr = (v: number | null | undefined) => (v == null ? "—" : `₹${Math.round(v).toLocaleString("en-IN")}`);
@@ -29,6 +30,7 @@ function IntelCard({ x }: { x: Row }) {
   const ind = x.ind || {};
   const fut = x.futures || {}, ce = x.options?.ce || {}, pe = x.options?.pe || {};
   const feed = x.feed && x.feed !== NA ? x.feed : null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const candle = (c: any) => (!c || c === NA ? NA : `${c.end} · body ${val(c.body_pct != null ? c.body_pct * 100 : null, "%")} · close@${val(c.close_loc != null ? c.close_loc * 100 : null, "%")} · ${val(c.strength)}`);
   const book = (q: Row) => (q.bid == null ? NA : `${q.symbol ?? ""} ${q.bid}/${q.ask} · spr ${val(q.spread_pct, "%")} · ${val(q.bid_size)}×${val(q.ask_size)} · age ${val(q.age, "s")}`);
   return (

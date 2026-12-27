@@ -45,6 +45,7 @@ import StrategyBooksBoard from "@/components/StrategyBooksBoard";
 import BooksCsvDownloads from "@/components/BooksCsvDownloads";
 import LabBooksBoard from "@/components/LabBooksBoard";
 import RegimeLabBoard from "@/components/RegimeLabBoard";
+import StrategyLabBoard from "@/components/StrategyLabBoard";
 import CommandCenter from "@/components/CommandCenter";
 import QuantumSignal from "@/components/QuantumSignal";
 import TopMovers from "@/components/TopMovers";
@@ -560,6 +561,7 @@ export default function Page() {
           <StrategyBooksBoard api="/api/ema-books" title="EMA 8/20 + 9/21 books (paper)" flag="QT_EMA_BOOKS_ENABLED" />
           <StrategyBooksBoard api="/api/nifty-lab" title="NIFTY Option Buying Lab (paper)" flag="QT_NIFTY_LAB_ENABLED" />
           <RegimeLabBoard />
+          <StrategyLabBoard />
           <LabBooksBoard />
         </div>
       ) : view === "reports" ? (
